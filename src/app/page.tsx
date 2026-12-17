@@ -276,6 +276,9 @@ export default function LandingPage() {
               <Link href="/terms" className="hover:text-accent-primary transition-colors">Terms & Conditions</Link>
               <Link href="/privacy" className="hover:text-accent-primary transition-colors">Privacy Policy</Link>
               <a href="https://github.com/BGx-11/Veil" target="_blank" rel="noreferrer" className="hover:text-accent-primary transition-colors">GitHub</a>
+              <a href="https://iambgx.in" aria-label="BGx portfolio" className="opacity-80 hover:opacity-100 transition-opacity">
+                <Image src="/bgx.svg" alt="BGx" width={28} height={28} className="dark:invert" unoptimized />
+              </a>
             </div>
           </div>
         </footer>
