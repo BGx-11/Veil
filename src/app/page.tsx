@@ -4,12 +4,12 @@ import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Download, Plus } from "lucide-react";
 import { BrowserTour } from "./tour/BrowserTour";
 import { Lake, NightSky } from "./tour/Scenery";
+import { version } from "../../package.json";
 import styles from "./tour/site.module.css";
 
 const repository = "https://github.com/BGx-11/Veil";
-const version = "2.0.0";
 const release = `${repository}/releases/tag/v${version}`;
-const installer = `${repository}/releases/download/v${version}/Veil_Browser_Setup.exe`;
+const download = `${repository}/releases/latest/download/Veil_Browser_Setup`;
 
 export const metadata: Metadata = {
   title: "Veil — An open-source browser for Windows",
@@ -18,8 +18,12 @@ export const metadata: Metadata = {
 
 const questions = [
   {
+    title: `What’s new in Veil ${version}?`,
+    body: <>The new dark theme and private windows have distinct start pages. Searches open in DuckDuckGo by default. If you see a human check, you can switch providers for that search. <a href={release}>Read the release notes</a>.</>,
+  },
+  {
     title: "Which version should I download?",
-    body: <>The installer is for 64-bit Windows 10 and 11. You can also find the ZIP file and release notes on <a href={release}>GitHub</a>.</>,
+    body: <>The installer is for 64-bit Windows 10 and 11. The <a href={download + ".zip"}>ZIP file</a> contains the same installer. Extract it before running setup.</>,
   },
   {
     title: "What can I do in the preview?",
@@ -56,12 +60,15 @@ export default function LandingPage() {
           <h1>A calmer way <em>to browse.</em></h1>
           <p>Read an article, compare two tabs and keep notes close by. Veil is an open-source browser for Windows.</p>
           <div className={styles.actions}>
-            <a className={styles.download} href={installer}>
+            <a className={styles.download} href={download + ".exe"}>
               <Download size={19} /> Download for Windows
             </a>
             <a href="#features" className={styles.tourLink}>Try the preview <ArrowDown size={16} /></a>
           </div>
-          <p className={styles.platform}>Windows 10 / 11 · 64-bit <span>·</span> <a href={release}>v{version}</a></p>
+          <p className={styles.platform}>
+            <a href={release}>Latest release · v{version}</a>
+            <span>Windows 10 / 11 · 64-bit</span>
+          </p>
         </section>
 
         <BrowserTour><Lake /></BrowserTour>
