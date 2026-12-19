@@ -3,6 +3,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Pin, Volume2, VolumeX, Plus, Settings as SettingsIcon, Shield, Clock, Download, Sidebar, TerminalSquare } from 'lucide-react';
+import { openPrivateWindow } from '@/lib/privateSession';
+import { parseNavigationInput } from '@/lib/urlParser';
+import { isTauri } from '@tauri-apps/api/core';
 import SiteIcon from '@/app/browser/components/SiteIcon';
 import { useBrowserStore, type Tab, isInternal, getInternalTitle } from '@/lib/store';
 
@@ -26,7 +29,7 @@ export default function TabSearch() {
 
   const commands: Command[] = useMemo(() => [
     { id: 'cmd-new', title: 'New Tab', subtitle: 'Open a new blank tab', icon: Plus, action: () => addTab() },
-    { id: 'cmd-new-incognito', title: 'New Private Window', subtitle: 'Open a separate private window', icon: Shield, action: () => { import('@tauri-apps/api/core').then(({ invoke }) => invoke('open_incognito_window')).catch(() => useBrowserStore.getState().addToast('Could not open private window', 'warning')); } },
+    { id: 'cmd-new-incognito', title: 'New Private Window', subtitle: 'Ctrl+Shift+N', icon: Shield, action: openPrivateWindow },
     { id: 'cmd-settings', title: 'Settings', subtitle: 'Open browser preferences', icon: SettingsIcon, action: () => addTab('veil://settings') },
     { id: 'cmd-history', title: 'History', subtitle: 'View browsing history', icon: Clock, action: () => addTab('veil://history') },
     { id: 'cmd-downloads', title: 'Downloads', subtitle: 'View downloaded files', icon: Download, action: () => addTab('veil://downloads') },
@@ -56,7 +59,12 @@ export default function TabSearch() {
         title: `Search for "${query}"`,
         subtitle: 'Search the web',
         icon: Search,
-        action: () => addTab(`search://${encodeURIComponent(query)}`)
+        action: () => {
+          const url = parseNavigationInput(query, useBrowserStore.getState().settings);
+          if (!url) return;
+          if (!isTauri() && !isInternal(url)) window.location.assign(url);
+          else addTab(url);
+        }
       }
     }] : [];
 

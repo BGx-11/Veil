@@ -75,7 +75,7 @@ export default function Sidebar() {
       }}
     >
       {/* Top Apps Grid */}
-      <div className="px-3 pt-4 pb-2">
+      <div className="side-tools px-3 pt-4 pb-2">
         <div className={`grid gap-2 ${isHovered ? 'grid-cols-3' : 'grid-cols-1'}`}>
           <button onClick={() => addTab('veil://bookmarks')} title="Bookmarks" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-orange-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-orange-400 group">
             <Bookmark size={18} className="group-hover:scale-110 transition-transform" />
@@ -191,7 +191,7 @@ export default function Sidebar() {
                     const id = `ephemeral_${Math.random().toString(36).slice(2, 9)}`;
                     addWorkspace({
                       id,
-                      name: `Incognito ${workspaces.filter(w => w.ephemeral).length + 1}`,
+                      name: `Temporary ${workspaces.filter(w => w.ephemeral).length + 1}`,
                       icon: 'Ghost',
                       ephemeral: true,
                       color: 'purple-500'
@@ -204,7 +204,7 @@ export default function Sidebar() {
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center transition-transform group-hover:scale-110 bg-purple-500/20">
                     <Plus size={16} />
                   </div>
-                  <span className="flex-1 text-left">New Disposable</span>
+                  <span className="flex-1 text-left">Temporary workspace</span>
                 </button>
               </motion.div>
             </>

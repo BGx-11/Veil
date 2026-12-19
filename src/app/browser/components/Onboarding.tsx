@@ -1,5 +1,6 @@
 import { ArrowRight, Check, Columns2, LayoutPanelTop, Moon, Search, Shield, Sun } from 'lucide-react';
 import { useBrowserStore } from '@/lib/store';
+import { Nightscape } from './Nightscape';
 import { Lake } from '@/app/tour/Scenery';
 
 const preferences = [
@@ -47,14 +48,14 @@ export default function Onboarding() {
           </button>
         </div>
         <div className="setup-scene" aria-hidden="true">
-          <Lake />
+          {settings.darkMode ? <Nightscape /> : <Lake />}
           <div className="setup-preview" data-vertical={!!settings.useVerticalTabs}>
             <div className="preview-rail"><i /><i /><i /></div>
             <div className="preview-window">
               <div className="preview-bar"><Search size={12} /> Search or enter address</div>
               <div className="preview-card">
                 <span className="veil-mark" />
-                <strong>Good morning.</strong>
+                <strong>{settings.darkMode ? 'Veil' : 'Good morning.'}</strong>
                 <div className="preview-line" />
               </div>
             </div>

@@ -50,7 +50,7 @@ function shortcuts(input: unknown, sidebar: boolean) {
 export function portableSettings(input: unknown): Partial<BrowserSettings> {
   if (!isRecord(input)) throw new Error('Invalid backup');
   const result: Partial<BrowserSettings> = {};
-  for (const key of ['darkMode', 'useVerticalTabs'] as const) {
+  for (const key of ['darkMode', 'useVerticalTabs', 'compactSearch'] as const) {
     const value = input[key];
     if (value !== undefined) {
       if (typeof value !== 'boolean') throw new Error('Invalid preference');

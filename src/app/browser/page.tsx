@@ -3,13 +3,14 @@
 import './shell.css';
 import React, { useEffect, useRef, useState } from 'react';
 import { Toaster } from 'sonner';
-import { Shield, X } from 'lucide-react';
+import { Shield, VenetianMask, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import { useBrowserStore, type BrowserSettings, type DownloadItem, getInternalTitle, isInternal } from '@/lib/store';
 import { useKeyboardShortcuts } from '@/lib/useKeyboardShortcuts';
+import { inPrivateWindow, preparePrivateSession } from '@/lib/privateSession';
 import { safeInvoke } from '@/lib/ipcLogger';
 
 import Toolbar from './components/Toolbar';
@@ -31,6 +32,7 @@ export default function BrowserShell() {
   } = useBrowserStore();
 
   const [mounted, setMounted] = useState(false);
+  const [sessionFailed, setSessionFailed] = useState(false);
   const showTabSearch = useBrowserStore(state => state.tabSearchOpen);
   const sidebarOpen = useBrowserStore(state => state.sidebarOpen);
   const [urlInput, setUrlInput] = useState('');
@@ -56,6 +58,15 @@ export default function BrowserShell() {
   const wvRefs = useRef<Record<string, HTMLIFrameElement>>({});
 
   const nav = (tabId: string, url: string) => {
+    if (!isInternal(url) && !/^https?:\/\//i.test(url)) {
+      addToast('Only web addresses can be opened here.', 'warning');
+      return;
+    }
+    if (!isTauri() && !isInternal(url)) {
+      // The site preview has no local desktop proxy.
+      window.location.assign(url);
+      return;
+    }
     setTabs(prev => prev.map(t => {
       if (t.id !== tabId) return t;
       if (t.url === url) return t;
@@ -86,7 +97,7 @@ export default function BrowserShell() {
     const active = tabs.find(t => t.id === activeId);
     if (active) {
       if (isInternal(active.url)) {
-        setTabs(p => p.map(t => t.id === activeId ? { ...t } : t));
+        setTabs(p => p.map(t => t.id === activeId ? { ...t, reloadKey: (t.reloadKey ?? 0) + 1 } : t));
       } else {
         const wv = wvRefs.current[activeId];
         if (wv) {
@@ -104,8 +115,13 @@ export default function BrowserShell() {
   useKeyboardShortcuts(urlInputRef, nav, goBack, goFwd, reload, wvRefs);
 
   useEffect(() => {
-    const ready = requestAnimationFrame(() => setMounted(true));
-    const incognito = typeof window !== 'undefined' && window.location.search.includes('incognito=true');
+    let cancelled = false;
+    const incognito = inPrivateWindow();
+    preparePrivateSession().then(() => {
+      if (!cancelled) setMounted(true);
+    }).catch(() => {
+      if (!cancelled) setSessionFailed(true);
+    });
     if (incognito) {
       setIsIncognito(true);
       updateSettings({ hasCompletedSetup: true });
@@ -120,6 +136,10 @@ export default function BrowserShell() {
         // Migrate: old default was darkMode:false, new default is true
         if (parsed.darkMode === undefined) {
           parsed.darkMode = true;
+        }
+        // Older builds saved Yahoo even when no search choice was made.
+        if (parsed.compactSearch === undefined && parsed.searchEngine === 'yahoo') {
+          parsed.searchEngine = 'duckduckgo';
         }
         updateSettings(parsed);
 
@@ -183,7 +203,7 @@ export default function BrowserShell() {
     }
 
     return () => {
-      cancelAnimationFrame(ready);
+      cancelled = true;
       if (unsubService) unsubService.then(f => f && f());
       if (unsubTorLog) unsubTorLog.then(f => f && f());
       if (unsubDownloadStart) unsubDownloadStart.then(f => f && f());
@@ -288,6 +308,13 @@ export default function BrowserShell() {
     }
   };
 
+  if (sessionFailed) return (
+    <main className="veil-shell p-8">
+      <h1>Could not start a private session.</h1>
+      <button className="glass-btn p-3" onClick={() => window.location.reload()}>Try again</button>
+      <button className="glass-btn p-3" onClick={() => safeInvoke('close_window')}>Close</button>
+    </main>
+  );
   if (!mounted) return null;
 
   return (
@@ -301,7 +328,7 @@ export default function BrowserShell() {
           <span className="title-brand"><span className="veil-mark" aria-hidden="true" />Veil</span>
 
           <div className="text-[11px] font-medium text-[var(--text-tertiary)] pointer-events-none select-none tracking-widest uppercase text-center flex-1 flex items-center justify-center gap-2">
-            {isIncognito && <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-400">Incognito</span>}
+            {isIncognito && <span className="private-label"><VenetianMask size={17} /> Incognito</span>}
           </div>
 
           {/* Window Controls (Top Right) */}

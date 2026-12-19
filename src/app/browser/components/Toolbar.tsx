@@ -2,7 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { NotebookPen, History, ArrowLeft, ArrowRight, RotateCw, Home, Lock, Unlock, Star, BookOpen, Columns2, Bot, Download, Search, ZoomIn, ZoomOut, Camera, Layers, Shield, Clock, Languages, Ghost, MoreHorizontal, Settings } from 'lucide-react';
 import { useBrowserStore, isInternal, unwrapProxyUrl, NEWTAB } from '@/lib/store';
 import { parseNavigationInput } from '@/lib/urlParser';
-import { invoke } from '@tauri-apps/api/core';
+import { openPrivateWindow } from '@/lib/privateSession';
+import { isTauri } from '@tauri-apps/api/core';
 
 function ToolbarButton({ onClick, disabled, title, active, danger, children }: {
   onClick?: () => void; disabled?: boolean; title?: string; active?: boolean; danger?: boolean; children: React.ReactNode;
@@ -27,7 +28,7 @@ function useSearchSuggestions(inputValue: string, isFocused: boolean) {
   const allowSuggestions = useBrowserStore(state => !state.isIncognito && !state.settings.torMode && state.settings.searchEngine === 'duckduckgo');
   const [result, setResult] = useState({ query: '', items: [] as string[] });
   const query = inputValue.trim();
-  const eligible = isFocused && allowSuggestions && query.length > 1 && !query.includes('://') &&
+  const eligible = isTauri() && isFocused && allowSuggestions && query.length > 1 && !/[:@/\\]/.test(query) &&
     !(!query.includes(' ') && /^[a-zA-Z0-9-]+\.[a-zA-Z]{2,}/.test(query));
 
   useEffect(() => {
@@ -35,7 +36,7 @@ function useSearchSuggestions(inputValue: string, isFocused: boolean) {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
-        const res = await fetch(`http://127.0.0.1:8181/ac?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+        const res = await fetch(`http://127.0.0.1:8181/ac?url=${encodeURIComponent(query)}`, { signal: controller.signal });
         if (!res.ok) throw Error();
         const data: unknown = await res.json();
         if (!Array.isArray(data)) return;
@@ -102,8 +103,9 @@ export default function Toolbar({
 
   const navigateToInput = (value: string) => {
     if (active) {
-      const u = parseNavigationInput(value);
+      const u = parseNavigationInput(value, settings);
       if (u) nav(active.id, u);
+      else if (value.trim()) addToast('Enter a valid website or search.', 'warning');
     }
     urlInputRef.current?.blur();
     setSelectedSuggestionIndex(-1);
@@ -270,7 +272,7 @@ export default function Toolbar({
               updateSettings({ normalMode: newVal });
               addToast(newVal ? 'Privacy filters paused.' : 'Privacy filters enabled.');
             }}
-            className={`flex items-center justify-center gap-1.5 transition-all rounded-full h-7 px-2.5 flex-shrink-0 border hidden sm:flex
+            className={`filter-control flex items-center justify-center gap-1.5 transition-all rounded-full h-7 px-2.5 flex-shrink-0 border hidden sm:flex
               ${settings.torMode
                 ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500 hover:bg-emerald-500/20' :
                 !settings.normalMode
@@ -298,7 +300,7 @@ export default function Toolbar({
             className="flex-1 bg-transparent border-none outline-none text-[13px] sm:text-[14px] text-[var(--text-primary)] placeholder-[var(--text-tertiary)] font-medium min-w-0"
             type="text"
             aria-label="Address bar"
-              placeholder="Search or enter address"
+            placeholder="Search or enter address"
             value={urlInput}
             onChange={e => { setSelectedSuggestionIndex(-1); setUrlInput(e.target.value); }}
             onFocus={(e) => e.target.select()}
@@ -434,7 +436,7 @@ export default function Toolbar({
           <button type="button" aria-label="More tools" aria-haspopup="menu" aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)} className="h-9 w-9 flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-icon-hover)]"><MoreHorizontal size={18} /></button>
           {toolsOpen && <div role="menu" className="absolute right-0 top-[calc(100%+8px)] z-[200] w-56 rounded-xl border border-[var(--border-color)] bg-[var(--glass-bg)] p-1.5 shadow-2xl">
             {[
-              { label: 'New private window', icon: Ghost, run: () => invoke('open_incognito_window').catch(() => addToast('Could not open a private window', 'warning')) },
+              { label: 'New private window', icon: Ghost, run: openPrivateWindow },
               { label: 'Notes', icon: NotebookPen, run: () => useBrowserStore.getState().addTab('veil://notes') },
               { label: 'Bookmarks', icon: Star, run: () => useBrowserStore.getState().addTab('veil://bookmarks') },
               { label: 'History', icon: History, run: () => useBrowserStore.getState().addTab('veil://history') },

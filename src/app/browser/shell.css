@@ -14,20 +14,56 @@
   color-scheme: light;
   -webkit-font-smoothing: antialiased;
 }
-[data-theme="dark"] .veil-shell {
-  --soft: #0a0f1d;
-  --surface: #1c263ce8;
-  --border-color: #b1bee02b;
-  --text-primary: #f5f8ff;
-  --text-secondary: #b6c3dd;
-  --text-tertiary: #a5b3cf;
-  --bg-base: #101828;
-  --bg-element: #171f31;
-  --accent-primary: #9db0ef;
+[data-theme="dark"] .veil-shell, .veil-shell[data-incognito="true"] {
+  --soft: #101111;
+  --bg-base: #141515;
+  --bg-element: #1c1d1d;
+  --surface: #232425;
+  --border-color: #ffffff20;
+  --text-primary: #f6f6f2;
+  --text-secondary: #c0c2bf;
+  --text-tertiary: #a6a8a6;
   --marker: var(--lime);
+  --accent-primary: var(--marker);
+  --accent-glow: color-mix(in srgb, var(--marker) 10%, transparent);
+  --surface-icon-bg: #ffffff0a;
+  --surface-icon-hover: #ffffff14;
+  --glass-bg: var(--bg-element);
+  --glass-bg-hover: #ffffff12;
+  --glass-border: #ffffff19;
   color-scheme: dark;
 }
-.veil-shell[data-incognito="true"] { --soft: #24203b; --bg-base: #1f1a33; --bg-element: #28223e; --marker: #ceb8ff; --text-primary: #f7f4ff; --text-secondary: #cfc1ec; --surface: #29223dec; }
+.veil-shell[data-incognito="true"] {
+  --soft: #121116;
+  --bg-base: #17161c;
+  --bg-element: #1e1d25;
+  --surface: #292830;
+  --text-secondary: #c6c2d0;
+  --marker: #c4b4ff;
+}
+.private-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--marker);
+  font-size: 12px;
+  letter-spacing: .01em;
+  text-transform: none;
+}
+:is([data-theme="dark"] .veil-shell, .veil-shell[data-incognito="true"]) {
+  & .bundled-icon { filter: invert(1); }
+  & .side-tools button, & .filter-control {
+    border-radius: 8px;
+    border-color: transparent;
+    background: transparent;
+  }
+  & .side-tools button:hover, & .filter-control:hover {
+    color: var(--marker);
+    background: var(--surface-icon-hover);
+  }
+  & .filter-control { padding-inline: 6px; }
+  & .browser-bar form { border-radius: 9px; }
+}
 .veil-shell button { cursor: pointer; }
 .veil-shell button:disabled { cursor: default; }
 .veil-shell button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
@@ -313,4 +349,82 @@
   .notebook aside { padding: 7px; }
   .notes-editor header { font-size: 11px; }
   .notes-list button { padding: 8px; }
+}
+
+.private-description { margin-top: 16px; color: var(--text-secondary); text-align: center; font-size: 13px; line-height: 1.6; }
+
+/* A single canvas under the address field, including when two tabs share a window. */
+.nightscape {
+  position: absolute;
+  pointer-events: none;
+  bottom: 0;
+  width: 100%;
+  height: 39%;
+  color: #dadecd;
+  opacity: .36;
+  mask-image: linear-gradient(transparent, #000 38%, #0009);
+}
+[data-theme="dark"] .setup-scene { background: var(--bg-base); }
+.setup-scene > .nightscape { top: auto; height: 48%; }
+[data-theme="dark"] .setup-preview { box-shadow: none; border-color: var(--border-color); }
+.start-page[data-night=true] {
+  container-type: inline-size;
+  & .start-content {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: min(88%, 624px);
+    min-height: 86%;
+    padding-block: 48px;
+  }
+  & .start-header { justify-content: center; gap: 7px; margin-bottom: 32px; }
+  & .start-header h1 { font-size: clamp(48px, 10cqw, 76px); font-weight: 640; letter-spacing: -.078em; }
+  & .start-header .veil-mark { width: clamp(60px, 12cqw, 92px); height: clamp(60px, 12cqw, 92px); }
+  & .start-search { padding: 8px 10px 8px 21px; min-height: 56px; border-radius: 16px; box-shadow: none; }
+  & .start-search input { font-size: 15px; }
+  & .start-search input::placeholder { color: var(--text-tertiary); }
+  & .start-search:focus-within { border-color: var(--marker); }
+  & .start-search button { border-radius: 10px; background: var(--marker); color: var(--soft); width: 36px; height: 36px; }
+  & .start-search button:hover { background: var(--text-primary); }
+  & .start-section { margin-top: 24px; }
+  & .start-shortcuts, & .start-visits { display: flex; justify-content: center; flex-wrap: wrap; gap: 3px; }
+  & .start-shortcut, & .add-shortcut { position: relative; width: 100px; padding: 0; border: 0; background: transparent; }
+  & .start-shortcut button:first-child, & .add-shortcut {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    min-height: 82px;
+    font-size: 12px;
+    font-weight: 450;
+    border-radius: 12px;
+    color: var(--text-secondary);
+  }
+  & .start-shortcut span { max-width: 100%; }
+  & .start-shortcut img, & .start-shortcut svg, & .add-shortcut svg { width: 23px; height: 23px; }
+  & .start-shortcut button:last-child { position: absolute; top: 1px; right: 1px; opacity: 0; padding: 5px; }
+  & .start-shortcut button:last-child svg { width: 16px; height: 16px; }
+  & .start-shortcut:is(:hover, :focus-within) button:last-child { opacity: 1; }
+  & .start-shortcut:is(:hover, :focus-within), & .add-shortcut:hover { background: var(--surface); }
+  & .start-section-head { justify-content: center; color: var(--text-tertiary); font-size: 12px; }
+  & .start-visits button { padding: 6px 12px; border-radius: 8px; }
+}
+.start-page[data-private=true] {
+  & .nightscape { opacity: .29; color: var(--marker); height: 33%; }
+  & .start-header { flex-direction: column; gap: 18px; }
+  & .start-header h1 { font-size: clamp(30px, 6cqw, 47px); font-weight: 510; letter-spacing: -.05em; }
+  & .eclipse { width: clamp(114px, 20cqw, 174px); color: var(--marker); }
+  & .private-description { margin: 23px auto 0; font-size: 14px; max-width: 47ch; text-wrap: balance; }
+}
+@container (max-width: 370px) {
+  .start-page[data-night=true] :is(.start-shortcut, .add-shortcut) { width: 30%; }
+  .start-page[data-night=true] .start-search { padding-left: 12px; gap: 7px; }
+}
+@media (hover: none) {
+  .start-page[data-night=true] .start-shortcut button:last-child { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .start-header .veil-mark, .eclipse { animation: arrive .55s ease-out; }
+  @keyframes arrive { from { opacity: 0; transform: rotate(-12deg) translateY(5px); } }
 }

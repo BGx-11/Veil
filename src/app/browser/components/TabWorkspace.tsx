@@ -174,7 +174,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: {
     if (tab.url === 'veil://bookmarks') return <Bookmarks onNavigate={(u: string) => nav(tab.id, u)} />;
     if (tab.url === HISTORY) return <History onNavigate={(u: string) => nav(tab.id, u)} />;
     if (tab.url === 'veil://settings') return <div className="w-full h-full overflow-y-auto bg-[var(--bg-base)]"><Settings settings={settings} onToggle={onToggleSetting} /></div>;
-    if (tab.url.startsWith('search://')) return <SearchResults key={tab.url} query={tab.url.replace('search://', '')} onNavigate={(u: string) => nav(tab.id, u)} />;
+    if (tab.url.startsWith('search://')) return <SearchResults key={tab.url + ':' + (tab.reloadKey ?? 0)} query={tab.url.replace('search://', '')} onNavigate={(u: string) => nav(tab.id, u)} />;
 
     return (
         <>

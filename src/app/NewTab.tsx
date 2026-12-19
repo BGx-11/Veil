@@ -3,17 +3,13 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Check, Ellipsis, Plus, Search, Shield, X } from 'lucide-react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { parseNavigationInput } from '@/lib/urlParser';
+import { engineNames as engines, parseNavigationInput } from '@/lib/urlParser';
 import { useBrowserStore, type ShortcutItem } from '@/lib/store';
 import SiteIcon from './browser/components/SiteIcon';
+import { Eclipse, Nightscape } from './browser/components/Nightscape';
 import { Lake } from './tour/Scenery';
 
 const Landscape = memo(Lake);
-const engines = {
-  google: 'Google', yahoo: 'Yahoo', duckduckgo: 'DuckDuckGo',
-  bing: 'Bing', brave: 'Brave', searxng: 'SearXNG',
-};
-
 function frequentSites(visits: { url: string }[]) {
   const sites = new Map<string, { origin: string; domain: string; count: number }>();
   for (const visit of visits) {
@@ -36,8 +32,11 @@ interface NewTabProps {
 export default function NewTab({ onNavigate, onToggleSetting }: NewTabProps) {
   const settings = useBrowserStore(state => state.settings);
   const updateSettings = useBrowserStore(state => state.updateSettings);
-  const isPrivate = useBrowserStore(state => state.isIncognito ||
+  const isPrivate = useBrowserStore(state => state.isIncognito);
+  const temporary = useBrowserStore(state =>
     !!state.workspaces.find(workspace => workspace.id === state.activeWorkspaceId)?.ephemeral);
+  const hideHistory = isPrivate || temporary;
+  const night = settings.darkMode || isPrivate;
   const [topSites, setTopSites] = useState<ReturnType<typeof frequentSites>>([]);
   const [editing, setEditing] = useState<ShortcutItem | null>(null);
   const [error, setError] = useState('');
@@ -48,12 +47,13 @@ export default function NewTab({ onNavigate, onToggleSetting }: NewTabProps) {
   const shortcuts = settings.newTabShortcuts ?? [];
 
   useEffect(() => {
+    if (night) return;
     const timer = window.setInterval(() => setNow(new Date()), 60000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [night]);
 
   useEffect(() => {
-    if (isPrivate || !isTauri()) return;
+    if (hideHistory || !isTauri()) return;
     let active = true;
     const clear = () => { active = false; setTopSites([]); };
     window.addEventListener('veil-history-cleared', clear);
@@ -64,7 +64,7 @@ export default function NewTab({ onNavigate, onToggleSetting }: NewTabProps) {
       active = false;
       window.removeEventListener('veil-history-cleared', clear);
     };
-  }, [isPrivate]);
+  }, [hideHistory]);
 
   function showEditor(shortcut: ShortcutItem | null) {
     setEditing(shortcut);
@@ -99,43 +99,55 @@ export default function NewTab({ onNavigate, onToggleSetting }: NewTabProps) {
     : 'Tor off';
 
   return (
-    <div className="start-page">
-      <div className="start-landscape" aria-hidden="true"><Landscape /></div>
+    <div className="start-page" data-night={night} data-private={isPrivate}>
+      {night ? <Nightscape lunar={isPrivate} /> : <div className="start-landscape" aria-hidden="true"><Landscape /></div>}
       <div className="start-content">
         <header className="start-header">
-          <span className="veil-mark" aria-hidden="true" />
+          {isPrivate ? <Eclipse /> : <span className="veil-mark" aria-hidden="true" />}
           <div>
-            <p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-            <h1>{isPrivate ? 'Private window' : greeting}<em>.</em></h1>
+            {!night && <p>{now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</p>}
+            <h1>{isPrivate ? 'Private window' : night ? 'Veil' : <>{greeting}<em>.</em></>}</h1>
           </div>
         </header>
         <form className="start-search" onSubmit={event => {
           event.preventDefault();
-          const url = parseNavigationInput(String(new FormData(event.currentTarget).get('query')));
+          const url = parseNavigationInput(String(new FormData(event.currentTarget).get('query')), settings);
           if (url) onNavigate(url);
+          else useBrowserStore.getState().addToast('Enter a search or a valid web address.', 'info');
         }}>
           <Search size={20} aria-hidden="true" />
-          <input name="query" autoComplete="off" placeholder={`Search with ${engines[settings.searchEngine] || 'your search engine'} or enter an address`} aria-label="Search or enter an address" />
+          <input name="query" autoComplete="off" placeholder={`Search ${engines[settings.searchEngine] || 'the web'}`} aria-label="Search or enter an address" />
           <button type="submit" aria-label="Go"><ArrowRight size={19} /></button>
         </form>
-        <section className="start-section" aria-label="Shortcuts">
-          <div className="start-section-head">
-            <h2>Shortcuts</h2>
-            <button type="button" onClick={() => showEditor(null)}><Plus size={15} /> Add shortcut</button>
-          </div>
-          <div className="start-shortcuts">
-            {shortcuts.map(shortcut => (
-              <div key={shortcut.id} className="start-shortcut">
-                <button onClick={() => onNavigate(shortcut.url)} title={shortcut.url}>
-                  <SiteIcon url={shortcut.url} size={20} /><span>{shortcut.name}</span>
-                </button>
-                <button aria-label={`Edit ${shortcut.name}`} onClick={() => showEditor(shortcut)}><Ellipsis size={16} /></button>
-              </div>
-            ))}
-            {!shortcuts.length && <p>Add a site you visit often.</p>}
-          </div>
-        </section>
-        {!isPrivate && topSites.length > 0 && (
+        {temporary && !isPrivate && <p className="private-description">This workspace skips browsing history. It shares your regular notes and settings.</p>}
+        {isPrivate ? (
+          <p className="private-description">
+            Veil won’t save your browsing history. Notes disappear when you close this window.
+            Downloads stay on your device.
+          </p>
+        ) : (
+          <section className="start-section" aria-label="Shortcuts">
+            {!night && <div className="start-section-head">
+              <h2>Shortcuts</h2>
+              <button type="button" onClick={() => showEditor(null)}><Plus size={15} /> Add shortcut</button>
+            </div>}
+            <div className="start-shortcuts">
+              {shortcuts.map(shortcut => (
+                <div key={shortcut.id} className="start-shortcut">
+                  <button onClick={() => onNavigate(shortcut.url)} title={shortcut.url}>
+                    <SiteIcon url={shortcut.url} size={20} /><span>{shortcut.name}</span>
+                  </button>
+                  <button aria-label={`Edit ${shortcut.name}`} onClick={() => showEditor(shortcut)}><Ellipsis size={16} /></button>
+                </div>
+              ))}
+              {night && <button className="add-shortcut" type="button" aria-label="Add shortcut" title="Add shortcut" onClick={() => showEditor(null)}>
+                <Plus size={21} /><span>Add shortcut</span>
+              </button>}
+              {!night && !shortcuts.length && <p>Add a site you visit often.</p>}
+            </div>
+          </section>
+        )}
+        {!hideHistory && topSites.length > 0 && (
           <section className="start-section" aria-label="Frequently visited">
             <div className="start-section-head"><h2>Frequently visited</h2></div>
             <div className="start-visits">
@@ -145,7 +157,7 @@ export default function NewTab({ onNavigate, onToggleSetting }: NewTabProps) {
             </div>
           </section>
         )}
-        <footer className="start-footer">
+        {!night && <footer className="start-footer">
           <button type="button" disabled={isPrivate || settings.torMode} onClick={() => onToggleSetting('normalMode')} aria-pressed={!settings.normalMode}>
             <Shield size={15} />{settings.normalMode ? 'Filters off' : 'Filters on'}
           </button>
@@ -153,7 +165,7 @@ export default function NewTab({ onNavigate, onToggleSetting }: NewTabProps) {
             title="Routing is limited to supported proxy requests">
             <span className={tor === 'Tor connected' ? 'status-on' : ''} />{tor}
           </button>
-        </footer>
+        </footer>}
       </div>
       <dialog ref={dialog} className="shortcut-editor" aria-labelledby="edit-title">
         <form key={editing?.id ?? 'new'} onSubmit={saveShortcut} onReset={() => dialog.current?.close()}>

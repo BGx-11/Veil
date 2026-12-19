@@ -1,3 +1,4 @@
+import { openPrivateWindow } from './privateSession';
 import { useEffect } from 'react';
 import { useBrowserStore, HISTORY } from './store';
 import { isTauri } from '@tauri-apps/api/core';
@@ -48,6 +49,12 @@ export function useKeyboardShortcuts(
       const tabs = allTabs.filter(tab => (tab.workspaceId ?? 'default') === activeWorkspaceId);
       const active = tabs.find(t => t.id === activeId);
       
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'n' && isTauri()) {
+        e.preventDefault();
+        if (!e.repeat) void openPrivateWindow();
+        return;
+      }
+
       // Ctrl+T or Cmd+T — New tab
       if ((e.ctrlKey || e.metaKey) && e.key === 't' && !e.shiftKey) {
         e.preventDefault();

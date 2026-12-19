@@ -1,29 +1,56 @@
-import { isInternal } from './store';
+import type { BrowserSettings } from './store';
 
-/**
- * Robustly parses user input to distinguish between search queries and URLs/IPs.
- */
-export function parseNavigationInput(input: string): string {
-  // Strip surrounding quotes (common when pasting URLs) and whitespace
-  const raw = input.trim().replace(/^["']+|["']+$/g, '').trim();
+type SearchSettings = Pick<BrowserSettings, 'searchEngine' | 'compactSearch' | 'searxngUrl'>;
+
+export const engineNames = {
+  duckduckgo: 'DuckDuckGo', google: 'Google', bing: 'Bing',
+  brave: 'Brave', yahoo: 'Yahoo', searxng: 'SearXNG',
+};
+
+const websites = {
+  duckduckgo: 'https://html.duckduckgo.com/html/',
+  google: 'https://www.google.com/search',
+  bing: 'https://www.bing.com/search',
+  brave: 'https://search.brave.com/search',
+  yahoo: 'https://search.yahoo.com/search',
+};
+
+function searchFor(query: string, settings?: SearchSettings): string {
+  const compact = 'search://' + encodeURIComponent(query);
+  if (!settings || settings.compactSearch) return compact;
+  const engine = settings.searchEngine;
+  let target: URL;
+  if (engine === 'searxng') {
+    try {
+      const root = new URL(settings.searxngUrl);
+      if (root.protocol !== 'https:' || root.username || root.password) return compact;
+      if (!root.pathname.endsWith('/')) root.pathname += '/';
+      target = new URL('search', root);
+    } catch {
+      // The internal search screen explains how to set up the instance.
+      return compact;
+    }
+  } else {
+    target = new URL(websites[engine] ?? websites.duckduckgo);
+  }
+  target.searchParams.set(engine === 'yahoo' ? 'p' : 'q', query);
+  return target.href;
+}
+
+export function parseNavigationInput(input: string, settings?: SearchSettings): string {
+  const raw = input.trim();
   if (!raw) return '';
-
-  if (raw.startsWith('http://') || raw.startsWith('https://') || isInternal(raw)) {
-    return raw;
+  if (raw.startsWith('veil://') || raw.startsWith('search://')) return raw;
+  const address = raw.replace(/^["']+|["']+$/g, '').trim();
+  const hasScheme = /^https?:\/\//i.test(address);
+  const isHost = /^(?:localhost|(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])(?::\d+)?(?:[/?#][^\s]*)?$/iu.test(address);
+  if (hasScheme || isHost) {
+    try {
+      const url = new URL(hasScheme ? address : 'https://' + address);
+      if (url.username || url.password) return '';
+      return url.href;
+    } catch { return ''; }
   }
-
-  // Regex to detect IPv4, IPv6, localhost, or domains with valid TLDs
-  // It handles "localhost:8080", "127.0.0.1", "example.com", "example.com/path"
-  // But NOT "react v18." or "hello world"
-  const urlRegex = /^(?:(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}|localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:\/.*)?$/;
-
-  // Check if it's a URL-like string without spaces
-  if (!raw.includes(' ') && urlRegex.test(raw)) {
-    return `https://${raw}`;
-  }
-
-  // Otherwise, it's a search query.
-  // Use encodeURIComponent to safely encode the query. This properly handles
-  // special characters like +, #, &, @, etc. that would otherwise break the URL.
-  return `search://${encodeURIComponent(raw)}`;
+  if (/^(?:javascript:|data:|file:|[a-z]+:\/\/|[a-z]:[\\/]|\\\\)/i.test(address)) return '';
+  return searchFor(raw, settings);
 }

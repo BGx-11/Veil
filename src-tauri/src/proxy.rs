@@ -116,7 +116,21 @@ fn safe_download_name(input: &str) -> String {
     if cleaned.is_empty() || reserved { "downloaded_file".to_string() } else { cleaned.to_string() }
 }
 
-fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: String, downloads: DownloadRegistry) {
+fn download_owner(
+    private: bool,
+    session: Option<&str>,
+    owners: &std::collections::HashMap<String, Vec<String>>,
+) -> Option<String> {
+    if !private {
+        return Some("main".into());
+    }
+    let session = session?;
+    owners.iter().find_map(|(label, sessions)| {
+        sessions.iter().any(|id| id == session).then(|| label.clone())
+    })
+}
+
+fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: String, downloads: DownloadRegistry, owner: String) {
     let id = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(), DOWNLOAD_SEQUENCE.fetch_add(1, Ordering::Relaxed));
     
     let mut filename = "downloaded_file".to_string();
@@ -143,7 +157,7 @@ fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: St
     if let Ok(mut registry) = downloads.lock() { registry.insert(id.clone(), control.clone()); }
     else { return; }
     
-    let _ = app_handle.emit("download-started", DownloadEvent {
+    let _ = app_handle.emit_to(owner.as_str(), "download-started", DownloadEvent {
         id: id.clone(),
         filename: filename.clone(),
         url: target_url.clone(),
@@ -170,7 +184,7 @@ fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: St
         let (save_path, mut file) = match opened {
             Some(value) => value,
             None => {
-                let _ = app_handle.emit("download-progress", DownloadProgress { id: id.clone(), received_bytes: 0, state: "interrupted".into() });
+                let _ = app_handle.emit_to(owner.as_str(), "download-progress", DownloadProgress { id: id.clone(), received_bytes: 0, state: "interrupted".into() });
                 if let Ok(mut registry) = downloads.lock() { registry.remove(&id); }
                 return;
             }
@@ -191,7 +205,7 @@ fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: St
                 None => break,
             }
             if last_emit.elapsed().as_millis() > 500 {
-                let _ = app_handle.emit("download-progress", DownloadProgress { id: id.clone(), received_bytes, state: "progressing".into() });
+                let _ = app_handle.emit_to(owner.as_str(), "download-progress", DownloadProgress { id: id.clone(), received_bytes, state: "progressing".into() });
                 last_emit = std::time::Instant::now();
             }
         }
@@ -202,7 +216,7 @@ fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: St
         } else {
             let _ = tokio::fs::remove_file(&save_path).await;
         }
-        let _ = app_handle.emit("download-progress", DownloadProgress {
+        let _ = app_handle.emit_to(owner.as_str(), "download-progress", DownloadProgress {
             id: id.clone(),
             received_bytes,
             state: outcome.to_string(),
@@ -547,7 +561,13 @@ async fn handle_proxy(
                 .unwrap_or(false);
 
             if !is_raw && (is_attachment || is_octet_stream) {
-                handle_download(res, ctx.app_handle.clone(), target_url, ctx.downloads.clone());
+                let owner = ctx.app_handle.state::<crate::ProxyState>().private_owners.lock().ok()
+                    .and_then(|owners| download_owner(is_incognito, params.session.as_deref(), &owners));
+                let Some(owner) = owner else {
+                    return Response::builder().status(StatusCode::FORBIDDEN)
+                        .body(axum::body::Body::from("The download window is no longer available.")).unwrap();
+                };
+                handle_download(res, ctx.app_handle.clone(), target_url, ctx.downloads.clone(), owner);
                 return Response::builder()
                     .status(StatusCode::NO_CONTENT)
                     .header("Access-Control-Allow-Origin", "*")
@@ -1032,6 +1052,18 @@ async fn handle_fallback(
 #[cfg(test)]
 mod download_name_tests {
     use super::safe_download_name;
+
+    #[test]
+    fn private_downloads_only_notify_the_initiating_window() {
+        let owners = std::collections::HashMap::from([
+            ("incognito-1".to_owned(), vec!["first".to_owned()]),
+            ("incognito-2".to_owned(), vec!["second".to_owned()]),
+        ]);
+        assert_eq!(super::download_owner(true, Some("second"), &owners).as_deref(), Some("incognito-2"));
+        assert_eq!(super::download_owner(true, Some("missing"), &owners), None);
+        assert_eq!(super::download_owner(true, None, &owners), None);
+        assert_eq!(super::download_owner(false, None, &owners).as_deref(), Some("main"));
+    }
 
     #[test]
     fn privacy_filters_drop_original_values_before_forwarding() {

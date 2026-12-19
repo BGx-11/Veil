@@ -18,6 +18,7 @@ export interface Tab {
   favicon?: string;
   pinned?: boolean;
   loadProgress?: number;
+  reloadKey?: number;
   readerMode?: boolean;
   zoomLevel?: number; // percentage, default 100
   groupId?: string;
@@ -93,6 +94,7 @@ export interface BrowserSettings {
   searchEngine: 'duckduckgo' | 'google' | 'bing' | 'brave' | 'yahoo' | 'searxng';
   searxngUrl: string;
   searchFallback: boolean;
+  compactSearch: boolean;
   sidebarApps: ShortcutItem[];
   newTabShortcuts: ShortcutItem[];
   notes: Note[];
@@ -233,7 +235,8 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
     torWarningDismissed: false,
     bookmarks: [],
     blocklist: [],
-    searchEngine: 'yahoo',
+    searchEngine: 'duckduckgo',
+    compactSearch: false,
     searxngUrl: '',
     searchFallback: false,
     defaultZoom: 100,

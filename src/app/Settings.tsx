@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { engineNames } from '@/lib/urlParser';
 import { portableSettings, website } from '@/lib/settingsBackup';
 import { invoke } from '@tauri-apps/api/core';
 import { Shield, Network, LayoutGrid, Trash2, Plus, Globe, Settings2, DownloadCloud, UploadCloud } from 'lucide-react';
@@ -101,7 +102,7 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
       if (file.size > 16 * 1024 * 1024) throw new Error('Backup too large');
       const imported = portableSettings(JSON.parse(await file.text()));
       const labels = {
-        useVerticalTabs: 'tab layout', defaultZoom: 'zoom', darkMode: 'theme', searchEngine: 'search engine',
+        useVerticalTabs: 'tab layout', defaultZoom: 'zoom', darkMode: 'theme', searchEngine: 'search engine', compactSearch: 'search layout',
         bookmarks: 'bookmarks', notes: 'notes', newTabShortcuts: 'shortcuts', sidebarApps: 'sidebar apps',
       };
       const contents = Object.entries(imported).map(([key, value]) =>
@@ -239,20 +240,27 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
             <div>
               <h3 className="text-sm font-semibold text-[var(--text-secondary)] mb-4 uppercase tracking-wider">Default Search Engine</h3>
               <div className="flex flex-wrap gap-4">
-                {['yahoo', 'duckduckgo', 'google', 'bing', 'brave', 'searxng'].map(engine => (
+                {(Object.keys(engineNames) as BrowserSettings['searchEngine'][]).map(engine => (
                   <button
                     key={engine}
+                    aria-pressed={settings.searchEngine === engine}
                     onClick={() => handleToggle('searchEngine', engine)}
                     className={`px-6 py-3 rounded-xl text-sm font-medium capitalize transition-all ${settings.searchEngine === engine ? 'glass-btn-accent shadow-md' : 'glass-btn text-[var(--text-primary)]'}`}
                   >
-                    {engine}
+                    {engineNames[engine]}
                   </button>
                 ))}
               </div>
               <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-[var(--border-color)] p-4">
+                <div><div className="text-sm font-medium">Compact results</div>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">Let Veil extract links and descriptions. Turn off to open the provider’s full results page.</p>
+                </div>
+                <Toggle label="Compact results" on={!!settings.compactSearch} loading={loadingKey === 'compactSearch'} onClick={() => handleToggle('compactSearch')} />
+              </div>
+              {settings.compactSearch && <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-[var(--border-color)] p-4">
                 <div><div className="text-sm font-medium">Try another provider when search fails</div><p className="mt-1 text-xs text-[var(--text-secondary)]">Sends the query to Yahoo or Bing if the selected provider fails. Disabled in private windows.</p></div>
                 <Toggle on={!!settings.searchFallback} loading={loadingKey === 'searchFallback'} onClick={() => handleToggle('searchFallback')} label="Try another search provider" />
-              </div>
+              </div>}
               {settings.searchEngine === 'searxng' && (
                 <label className="block mt-4 text-sm text-[var(--text-secondary)]">
                   SearXNG instance URL

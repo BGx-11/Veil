@@ -47,6 +47,7 @@ let browser;
   await page.getByRole('button', { name: 'Start browsing' }).click();
   await page.locator('.start-shortcut img').first().waitFor();
   await page.waitForFunction(() => Array.from(document.querySelectorAll('.start-shortcut img')).length >= 2 && Array.from(document.querySelectorAll('.start-shortcut img')).every(img => img.complete && img.naturalWidth > 0));
+  assert.deepEqual(await page.locator('.start-shortcut img').evaluateAll(images => images.map(img => img.getAttribute('src'))), ['/icons/github.svg', '/icons/x.svg']);
   await button('Add shortcut').click();
   await page.getByLabel('Name', { exact: true }).fill('Sample');
   await page.getByLabel('Website', { exact: true }).fill('example.org');
@@ -107,6 +108,20 @@ let browser;
   assert.equal((await settings()).slmConsent, false);
   await page.setViewportSize({ width: 800, height: 600 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  assert.equal((await settings()).searchEngine, 'duckduckgo');
+  await page.route('https://html.duckduckgo.com/**', route => route.fulfill({
+    status: 200, contentType: 'text/html', body: '<h1>Provider results</h1>',
+  }));
+  await page.getByLabel('Address bar').fill('ordinary search #1');
+  await page.getByLabel('Address bar').press('Enter');
+  await page.getByRole('heading', { name: 'Provider results' }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('q'), 'ordinary search #1');
+  await page.goBack({ waitUntil: 'networkidle' });
+  await button('More tools').click();
+  await page.getByRole('menuitem', { name: 'Settings' }).click();
+  await button('Yahoo').click();
+  await page.getByRole('switch', { name: 'Compact results' }).click();
+  await page.getByLabel('Close settings').click();
   // A provider outage must not be treated as an empty result or trigger
   // an automatic handoff. Verify pagination using two distinct local fixtures.
   const providers = [];
@@ -135,6 +150,7 @@ let browser;
   const beforePrivate = await settings();
   await page.goto(base + '/browser/?incognito=true', { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Private window' }).waitFor();
+  assert.equal(await page.locator('.start-shortcut, .start-visits').count(), 0);
   await button('More tools').click();
   await page.getByRole('menuitem', { name: 'Notes' }).click();
   await button('Write your first note').waitFor();
