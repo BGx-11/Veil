@@ -1,0 +1,234 @@
+.site {
+  --lime: #cdff37;
+  --muted: #b9c4db;
+  position: relative;
+  isolation: isolate;
+  color: #f7f9ff;
+  background: #0d1222;
+  min-height: 100svh;
+  line-height: 1.5;
+}
+
+.site :is(a, button, summary, textarea):focus-visible {
+  outline: 3px solid var(--lime);
+  outline-offset: 3px;
+}
+.site :is(button, summary) { cursor: pointer; }
+.site :is(header, footer), .faq { width: min(90%, 1240px); margin: auto; }
+.sky {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: clamp(800px, 68vw, 1100px);
+  background:
+    linear-gradient(transparent 49%, #0d1222 100%),
+    radial-gradient(ellipse 66% 57% at 56% 78%, #f3adab 0%, #867dc0 50%, transparent 96%),
+    linear-gradient(#0d1222 2%, #1c2950 38%, #56669c 55%, #0d1222);
+  overflow: hidden;
+}
+.sky svg { animation: drift 28s ease-in-out infinite alternate; }
+.header, .links, .brand, .links a, .footer, .credit, .actions, .actions a,
+.toolbar, .address, .switcher, .switcher button, .notes label, .faq summary {
+  display: flex;
+  align-items: center;
+}
+.header, .footer, .toolbar, .faq summary { justify-content: space-between; }
+.header { padding-block: 28px; }
+.links { gap: clamp(20px, 3vw, 42px); font-size: 14px; font-weight: 500; }
+.links a { gap: 5px; }
+.links a:hover, .credit:hover, .platform a:hover, .tourLink:hover { color: var(--lime); }
+.brand { font-weight: 650; font-size: 28px; letter-spacing: -.06em; gap: 9px; }
+.source { border: 1px solid #ffffff45; padding: 9px 17px; border-radius: 36px; }
+.intro {
+  text-align: center;
+  margin: clamp(52px, 7.8vh, 108px) auto clamp(38px, 6vh, 80px);
+  padding-inline: 20px;
+  animation: rise .6s ease-out both;
+}
+.intro h1, .faq h2 { font-weight: 550; letter-spacing: -.067em; line-height: 1.08; }
+.intro h1 { font-size: clamp(54px, 6.65vw, 112px); }
+.site em {
+  font: italic 1.04em/1.02 Georgia, "Times New Roman", serif;
+  letter-spacing: -.063em;
+}
+.intro > p:first-of-type {
+  margin: 24px auto 32px;
+  max-width: 545px;
+  color: #e2e8f7;
+  font-size: clamp(17px, 1.37vw, 22px);
+  text-wrap: balance;
+  line-height: 1.55;
+  letter-spacing: -.015em;
+}
+.actions { justify-content: center; gap: 28px; }
+.actions a { gap: 10px; font-size: 15px; font-weight: 550; }
+.download {
+  border-radius: 40px;
+  background: var(--lime);
+  color: #101914;
+  padding: 16px 25px;
+  box-shadow: 0 8px 34px #11193338;
+  transition: transform .2s, background .2s;
+}
+.download:hover { background: #d9ff67; transform: translateY(-3px); }
+.platform { margin-top: 17px; color: #e1e6f3; font-size: 13px; }
+.platform span { padding-inline: 3px; }
+.platform a { text-decoration: underline; text-underline-offset: 3px; }
+
+.tour {
+  width: min(82%, 1136px);
+  margin-inline: auto;
+  scroll-margin-top: 5vh;
+  animation: rise .75s .08s ease-out both;
+}
+.window {
+  padding: 0 9px 9px;
+  border: 1px solid #ffffff45;
+  border-radius: 23px;
+  background: #13192a;
+  box-shadow: 0 24px 65px #03081865, 0 0 0 7px #ffffff12;
+}
+.toolbar { padding: 11px 9px; gap: 15px; }
+.address { gap: 10px; padding-left: 6px; color: var(--muted); font-size: 13px; }
+.switcher { gap: 4px; }
+.switcher button {
+  padding: 10px 15px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  gap: 8px;
+  color: #c1cbe2;
+  transition: background .2s;
+}
+.switcher button:hover { color: white; background: #ffffff12; }
+.switcher button[aria-pressed="true"] { color: white; background: #36405a; }
+.viewport {
+  display: grid;
+  height: clamp(320px, 34vw, 458px);
+  border-radius: 14px;
+  overflow: hidden;
+  gap: 5px;
+}
+.viewport[data-paired="true"] { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.viewport > * { min-height: 0; overflow: auto; animation: rise .3s ease-out; }
+.cover { position: relative; overflow: hidden; isolation: isolate; }
+.cover > svg { position: absolute; z-index: -2; inset: 0; }
+.cover::before {
+  position: absolute;
+  z-index: -1;
+  content: "";
+  inset: 0;
+  background: linear-gradient(32deg,#0a1531bd,transparent 63%);
+}
+.caption { position: absolute; bottom: 13%; left: 7%; right: 3%; color: #fffaf1; }
+.caption span, .itinerary > span, .reader > span {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .17em;
+}
+.caption h2, .reader h2, .itinerary h2 {
+  font: 400 clamp(46px, 6vw, 90px)/1.08 Georgia, "Times New Roman", serif;
+  letter-spacing: -.06em;
+  margin-top: 9px;
+}
+.reader, .itinerary {
+  color: #202942;
+  background: #faf5ea;
+  padding: clamp(26px, 4vw, 60px) max(7%, (100% - 675px) / 2);
+}
+.reader h2, .itinerary h2 { font-size: clamp(34px, 4vw, 64px); }
+.reader p { font: 19px/1.65 Georgia, serif; margin-top: 15px; }
+.itinerary { padding-inline: 9%; background: #f1f3fa; }
+.itinerary dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px 16px;
+  font-size: 15px;
+  margin-top: 22px;
+}
+.itinerary dt { font-variant-numeric: tabular-nums; color: #586488; }
+.notes { display: flex; flex-direction: column; padding: 6%; background: #20283f; gap: 18px; }
+.notes label { gap: 10px; font-weight: 600; }
+.notes textarea {
+  resize: none;
+  flex: 1;
+  padding: 16px;
+  border-radius: 10px;
+  font: inherit;
+  color: white;
+  background: #141d30;
+  min-height: 84px;
+}
+.notes small { color: var(--muted); }
+.hint { font-size: 14px; color: var(--muted); text-align: center; margin: 23px auto 0; }
+.faq {
+  display: grid;
+  grid-template-columns: 4fr 6fr;
+  gap: 5%;
+  padding-block: clamp(86px, 10vw, 170px);
+}
+.faq h2 { font-size: clamp(44px, 4.8vw, 82px); }
+.faq h2 em { display: block; }
+.faq details { border-top: 1px solid #ffffff30; }
+.faq details:last-child { border-bottom: 1px solid #ffffff30; }
+.faq summary { padding: 23px 0; font-size: clamp(16px, 1.4vw, 22px); gap: 22px; list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary svg { flex: none; transition: transform .22s; color: var(--lime); }
+.faq details[open] svg { transform: rotate(45deg); }
+.faq p { padding: 0 5% 26px 0; line-height: 1.7; color: var(--muted); }
+.faq a { color: white; text-decoration: underline; text-underline-offset: 4px; }
+.footer { border-top: 1px solid #ffffff30; padding: 25px 0 34px; color: var(--muted); }
+.credit { gap: 8px; font-size: 14px; }
+.credit img { filter: invert(1); }
+
+@keyframes drift { to { transform: scale(1.05) translateY(-2%); } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+
+@media (max-width: 850px) {
+  .tour { width: 92%; }
+  .toolbar, .switcher { justify-content: center; }
+  .address { display: none; }
+  .faq { display: block; }
+  .faq h2 { margin-bottom: 40px; }
+  .faq h2 em { display: inline; }
+}
+@media (max-width: 640px) {
+  .header { padding-block: 20px; }
+  .brand { font-size: 24px; gap: 5px; }
+  .brand img { width: 30px; }
+  .links { gap: 17px; font-size: 13px; }
+  .header .links a:first-child { display: none; }
+  .source { padding: 7px 12px; }
+  .intro { margin-top: 45px; margin-bottom: 38px; }
+  .intro h1 { font-size: clamp(40px, 12.6vw, 69px); }
+  .intro em { display: block; font-size: 1.19em; }
+  .intro > p:first-of-type { font-size: 16px; max-width: 370px; margin: 18px auto 26px; }
+  .actions { flex-direction: column; gap: 12px; }
+  .actions .tourLink { font-size: 14px; }
+  .platform { margin-top: 12px; font-size: 12px; }
+  .tour { width: 92%; }
+  .window { border-radius: 17px; padding: 0 6px 6px; }
+  .toolbar { padding: 6px 0; }
+  .switcher { width: 100%; gap: 1px; }
+  .switcher button { flex: 1; padding: 9px 0; flex-direction: column; gap: 4px; font-size: 12px; }
+  .viewport { height: 310px; }
+  .viewport[data-paired="true"] { height: 440px; grid-template-columns: 1fr; grid-template-rows: 180px 1fr; }
+  .cover > svg { width: 135%; left: -29%; }
+  .caption h2 { font-size: clamp(32px, 9.7vw, 52px); }
+  .caption span, .reader > span, .itinerary > span { font-size: 10px; }
+  .reader p { font-size: 17px; }
+  .itinerary, .notes { padding: 18px; gap: 12px; }
+  .itinerary dl { gap: 8px 12px; margin-top: 12px; font-size: 14px; }
+  .faq { padding-block: 64px; }
+  .faq h2 { font-size: 40px; }
+  .footer { flex-wrap: wrap; gap: 12px; }
+  .credit { font-size: 12px; }
+}
+@media (max-width: 359px) {
+  .links { gap: 10px; }
+  .source { padding: 5px 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site *, .site *::before, .site *::after { transition: none; animation: none; }
+}
