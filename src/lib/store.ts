@@ -19,6 +19,7 @@ export interface Tab {
   pinned?: boolean;
   loadProgress?: number;
   reloadKey?: number;
+  searchCheck?: boolean;
   readerMode?: boolean;
   zoomLevel?: number; // percentage, default 100
   groupId?: string;

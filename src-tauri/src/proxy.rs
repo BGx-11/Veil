@@ -657,7 +657,15 @@ async fn handle_proxy(
                     }}
                   }});
                   window.addEventListener('DOMContentLoaded', function() {{
-                    window.parent.postMessage({{ type: 'page-info', title: document.title }}, '*');
+                    // Keep the provider's own form visible and interactive. The
+                    // containing tab decides whether to offer another search.
+                    const verification = !!document.querySelector(
+                      '#challenge-form, .anomaly-modal__modal, #captcha-form, #b_captcha, #challenge-running, form[action*="/sorry/"]'
+                    );
+                    window.parent.postMessage({{
+                      type: 'page-info', title: document.title, verification,
+                      address: new URL(location.href).searchParams.get('url')
+                    }}, '*');
                     let icon = document.querySelector('link[rel="icon"], link[rel="shortcut icon"]');
                     if (icon && icon.getAttribute('href')) {{
                       try {{
@@ -719,24 +727,7 @@ async fn handle_proxy(
                     }
                 }
                 
-                let is_captcha = (status.as_u16() == 403 || status.as_u16() == 429) && 
-                    (text.contains("cf-turnstile") || text.contains("cf-browser-verification") || text.contains("hcaptcha") || text.contains("recaptcha") || text.contains("Cloudflare"));
-                
-                let mut captcha_overlay = String::new();
-                if is_captcha {
-                    captcha_overlay = r#"
-                    <div style="position:fixed;top:0;left:0;right:0;background:#ef4444;color:white;padding:12px 24px;z-index:2147483647;font-family:system-ui;display:flex;justify-content:space-between;align-items:center;box-shadow:0 4px 6px rgba(0,0,0,0.1);">
-                        <div style="display:flex;align-items:center;gap:12px;">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-                            <div>
-                                <div style="font-weight:600;font-size:14px;">CAPTCHA Detected</div>
-                                <div style="font-size:12px;opacity:0.9;">Veil's proxy prevents this verification from loading.</div>
-                            </div>
-                        </div>
-                    </div>"#.replace("{{", "{").replace("}}", "}");
-                }
-
-                let injected = format!("{}{}{}", captcha_overlay, script_tag, privacy_scripts);
+                let injected = format!("{}{}", script_tag, privacy_scripts);
 
                 let lower_text = text.to_lowercase();
                 if let Some(idx) = lower_text.find("<head") {

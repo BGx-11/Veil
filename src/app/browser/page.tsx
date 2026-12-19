@@ -73,7 +73,7 @@ export default function BrowserShell() {
       const newHistory = t.history.slice(0, t.historyIndex + 1);
       newHistory.push(url);
 
-      return { ...t, url, title: getInternalTitle(url), favicon: undefined, history: newHistory, historyIndex: newHistory.length - 1, loading: !isInternal(url), loadProgress: 10, error: undefined, redirectChain: [], readerMode: false };
+      return { ...t, url, title: getInternalTitle(url), favicon: undefined, searchCheck: false, history: newHistory, historyIndex: newHistory.length - 1, loading: !isInternal(url), loadProgress: 10, error: undefined, redirectChain: [], readerMode: false };
     }));
   };
 
@@ -81,7 +81,7 @@ export default function BrowserShell() {
     const active = tabs.find(t => t.id === activeId);
     if (active && active.historyIndex > 0) {
       const prevUrl = active.history[active.historyIndex - 1];
-      setTabs(p => p.map(t => t.id === activeId ? { ...t, url: prevUrl, title: getInternalTitle(prevUrl), favicon: undefined, historyIndex: t.historyIndex - 1, error: undefined, readerMode: false } : t));
+      setTabs(p => p.map(t => t.id === activeId ? { ...t, url: prevUrl, title: getInternalTitle(prevUrl), favicon: undefined, searchCheck: false, historyIndex: t.historyIndex - 1, error: undefined, readerMode: false } : t));
     }
   };
 
@@ -89,7 +89,7 @@ export default function BrowserShell() {
     const active = tabs.find(t => t.id === activeId);
     if (active && active.historyIndex < active.history.length - 1) {
       const nextUrl = active.history[active.historyIndex + 1];
-      setTabs(p => p.map(t => t.id === activeId ? { ...t, url: nextUrl, title: getInternalTitle(nextUrl), favicon: undefined, historyIndex: t.historyIndex + 1, error: undefined, readerMode: false } : t));
+      setTabs(p => p.map(t => t.id === activeId ? { ...t, url: nextUrl, title: getInternalTitle(nextUrl), favicon: undefined, searchCheck: false, historyIndex: t.historyIndex + 1, error: undefined, readerMode: false } : t));
     }
   };
 
@@ -101,7 +101,7 @@ export default function BrowserShell() {
       } else {
         const wv = wvRefs.current[activeId];
         if (wv) {
-          useBrowserStore.getState().updateTab(activeId, { loading: true, loadProgress: 10 });
+          useBrowserStore.getState().updateTab(activeId, { searchCheck: false, loading: true, loadProgress: 10 });
           const currentSrc = wv.src;
           wv.src = 'about:blank';
           setTimeout(() => { if (wv) wv.src = currentSrc; }, 10);

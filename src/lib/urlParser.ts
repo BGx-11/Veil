@@ -54,3 +54,20 @@ export function parseNavigationInput(input: string, settings?: SearchSettings): 
   if (/^(?:javascript:|data:|file:|[a-z]+:\/\/|[a-z]:[\\/]|\\\\)/i.test(address)) return '';
   return searchFor(raw, settings);
 }
+
+// Only an exact search endpoint can offer to re-run the query. Never take
+// the query or the destination for this action from untrusted page messages.
+export function searchAlternative(address: string) {
+  let url: URL;
+  try { url = new URL(address); } catch { return null; }
+  if (url.username || url.password) return null;
+  const provider = (Object.keys(websites) as (keyof typeof websites)[])
+    .find(key => websites[key] === url.origin + url.pathname);
+  if (!provider) return null;
+  const query = url.searchParams.get(provider === 'yahoo' ? 'p' : 'q');
+  if (!query?.trim()) return null;
+  const engine = provider === 'bing' ? 'duckduckgo' : 'bing';
+  const target = new URL(websites[engine]);
+  target.searchParams.set('q', query);
+  return { provider, engine, url: target.href } as const;
+}

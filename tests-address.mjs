@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseNavigationInput } from './src/lib/urlParser.ts';
+import { parseNavigationInput, searchAlternative } from './src/lib/urlParser.ts';
 import { useBrowserStore } from './src/lib/store.ts';
 
 const defaults = useBrowserStore.getInitialState().settings;
@@ -31,4 +31,25 @@ test('a provider choice and compact results are both respected', () => {
   assert.equal(url.searchParams.get('p'), 'two words');
   assert.equal(parseNavigationInput('two words', { ...engine, compactSearch: true }), 'search://two%20words');
   assert.equal(parseNavigationInput('hello', { ...defaults, searchEngine: 'searxng', searxngUrl: 'https://search.example/base' }), 'https://search.example/base/search?q=hello');
+});
+
+test('search recovery preserves the submitted query and drops provider parameters', () => {
+  const query = 'https://example.org/a?q=x&n=1 + # ? हिन्दी';
+  const original = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) + '&other=1';
+  const choice = searchAlternative(original);
+  assert.equal(choice.provider, 'duckduckgo');
+  assert.equal(choice.engine, 'bing');
+  const next = new URL(choice.url);
+  assert.equal(next.origin, 'https://www.bing.com');
+  assert.deepEqual([...next.searchParams], [['q', query]]);
+  assert.equal(searchAlternative(next.href).engine, 'duckduckgo');
+  assert.equal(searchAlternative('https://search.yahoo.com/search?p=abcd').provider, 'yahoo');
+});
+
+test('a regular page cannot initiate an alternate search', () => {
+  for (const url of ['https://example.org/?q=oops','https://www.bing.com/profile?q=oops',
+    'https://www.google.com/search?q=', 'https://www.google.com.evil.test/search?q=oops',
+    'https://bad@www.bing.com/search?q=oops', 'veil://notes', 'invalid']) {
+    assert.equal(searchAlternative(url), null);
+  }
 });

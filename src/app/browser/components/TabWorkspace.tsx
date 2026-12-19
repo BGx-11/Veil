@@ -15,6 +15,7 @@ import Inspector from '@/app/Inspector';
 import Bookmarks from '@/app/Bookmarks';
 import Passwords from '@/app/Passwords';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { engineNames, searchAlternative } from '@/lib/urlParser';
 import { privateProxyQuery } from '@/lib/privateSession';
 
 export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: {
@@ -98,7 +99,13 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: {
           if (parsed.protocol === 'http:' || parsed.protocol === 'https:') navRef.current(sourceTab.id, parsed.href);
         } catch { /* Ignore malformed page messages. */ }
       } else if (type === 'page-info' && typeof title === 'string') {
-        updateTab(sourceTab.id, { title: title.slice(0, 300) });
+        const changes = { title: title.slice(0, 300) };
+        if (typeof e.data.verification === 'boolean') {
+          const searchCheck = e.data.verification && e.data.address === sourceTab.url && !!searchAlternative(sourceTab.url);
+          updateTab(sourceTab.id, { ...changes, searchCheck });
+        } else {
+          updateTab(sourceTab.id, changes);
+        }
       } else if (type === 'favicon' && typeof url === 'string') {
         try {
           const icon = new URL(url);
@@ -176,6 +183,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: {
     if (tab.url === 'veil://settings') return <div className="w-full h-full overflow-y-auto bg-[var(--bg-base)]"><Settings settings={settings} onToggle={onToggleSetting} /></div>;
     if (tab.url.startsWith('search://')) return <SearchResults key={tab.url + ':' + (tab.reloadKey ?? 0)} query={tab.url.replace('search://', '')} onNavigate={(u: string) => nav(tab.id, u)} />;
 
+    const choice = tab.searchCheck && searchAlternative(tab.url);
     return (
         <>
           {/* Progress Bar */}
@@ -189,12 +197,25 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: {
           )}
 
           <div
-            className="p-2 pb-3 w-full h-full"
+            className="p-2 pb-3 w-full h-full flex-col"
             style={{
               display: tab.error || tab.readerMode ? 'none' : 'flex',
             }}
           >
-            <div className="w-full h-full rounded-2xl overflow-hidden shadow-2xl relative" style={{ border: '1px solid var(--border-color)', background: 'white' }}>
+            {choice && (
+              <aside className="search-check" aria-label="Search verification">
+                <span role="status">{engineNames[choice.provider]} needs a human check. Complete it below or switch for this search.</span>
+                <button onClick={() => nav(tab.id, choice.url)}>Try {engineNames[choice.engine]} once</button>
+                {!isIncognito && choice.engine !== settings.searchEngine && (
+                  <button onClick={() => {
+                    useBrowserStore.getState().updateSettings({ searchEngine: choice.engine });
+                    nav(tab.id, choice.url);
+                  }}>Use {engineNames[choice.engine]} by default</button>
+                )}
+                <button aria-label="Dismiss search options" onClick={() => updateTab(tab.id, { searchCheck: false })}><X size={16} /></button>
+              </aside>
+            )}
+            <div className="w-full flex-1 min-h-0 rounded-2xl overflow-hidden shadow-2xl relative" style={{ border: '1px solid var(--border-color)', background: 'white' }}>
               <iframe
                 ref={(el) => { if (el) wvRefs.current[tab.id] = el; else delete wvRefs.current[tab.id]; }}
                 onLoad={event => {

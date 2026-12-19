@@ -428,3 +428,17 @@
   .start-header .veil-mark, .eclipse { animation: arrive .55s ease-out; }
   @keyframes arrive { from { opacity: 0; transform: rotate(-12deg) translateY(5px); } }
 }
+
+.search-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0 10px 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.search-check span { flex: 1 1 300px; }
+.search-check button { border-radius: 7px; padding: 7px 9px; color: var(--text-primary); }
+.search-check button:first-of-type { color: var(--bg-base); background: var(--marker); }
+.search-check button:hover { background: var(--text-primary); color: var(--bg-base); }

@@ -147,6 +147,43 @@ let browser;
   await page.getByRole('heading', { name: 'Second result' }).waitFor();
   assert.equal((await settings()).searchEngine, 'yahoo');
   assert.deepEqual(providers, ['search.yahoo.com', 'www.bing.com', 'www.bing.com']);
+  // Simulate the desktop page bridge with a local verification form. Never
+  // send test queries to a real search engine or submit its verification.
+  const checked = [];
+  await page.route('http://127.0.0.1:8181/proxy?*', route => {
+    const proxy = new URL(route.request().url());
+    const target = new URL(proxy.searchParams.get('url'));
+    if (target.pathname !== '/search') return route.fallback();
+    checked.push([target.hostname, target.searchParams.get('p') ?? target.searchParams.get('q')]);
+    const check = target.hostname === 'search.yahoo.com';
+    const form = check ? '<form id="challenge-form"><label>Example verification<input /></label></form>' : '<h1>Search ready</h1>';
+    const bridge = `<script>window.parent.postMessage({type:'page-info', title:'Test search', verification:${check}, address:new URL(location.href).searchParams.get('url')}, '*')</script>`;
+    return route.fulfill({ status: check ? 403 : 200, contentType: 'text/html', body: form + bridge });
+  });
+  const originalQuery = 'check #1 + tea & coffee';
+  await page.getByLabel('Address bar').fill(originalQuery);
+  await page.getByLabel('Address bar').press('Enter');
+  await page.getByText('Yahoo needs a human check').waitFor();
+  assert.deepEqual(checked, [['search.yahoo.com', originalQuery]]);
+  await page.evaluate(() => {
+    window.isTauri = true;
+    window.__TAURI_INTERNALS__ = { invoke: async () => 1 };
+  });
+  await button('Open human check').click();
+  const help = page.getByRole('complementary', { name: 'Search verification' });
+  await help.waitFor();
+  await page.frameLocator('iframe[title="Test search"]').getByLabel('Example verification').fill('manual');
+  assert.deepEqual(checked, [['search.yahoo.com', originalQuery], ['search.yahoo.com', originalQuery]]);
+  await help.getByRole('button', { name: 'Try Bing once' }).click();
+  await page.frameLocator('iframe[title="Test search"]').getByText('Search ready').waitFor();
+  assert.equal(await help.count(), 0);
+  assert.deepEqual(checked.at(-1), ['www.bing.com', originalQuery]);
+  assert.equal((await settings()).searchEngine, 'yahoo');
+  await page.getByTitle('Back', { exact: true }).click();
+  await help.getByRole('button', { name: 'Use Bing by default' }).click();
+  await page.frameLocator('iframe[title="Test search"]').getByText('Search ready').waitFor();
+  assert.equal((await settings()).searchEngine, 'bing');
+  await page.evaluate(() => { delete window.isTauri; delete window.__TAURI_INTERNALS__; });
   const beforePrivate = await settings();
   await page.goto(base + '/browser/?incognito=true', { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Private window' }).waitFor();

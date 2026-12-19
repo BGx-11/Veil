@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Loader2, BookOpen, ExternalLink, Sparkles, Image as ImageIcon, ShoppingBag, Newspaper, Video, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { getSLMPipeline, removeSLMProgressCallback } from '@/lib/slm';
+import { engineNames } from '@/lib/urlParser';
 import { privateProxyQuery } from '@/lib/privateSession';
 import { useBrowserStore, type BrowserSettings } from '@/lib/store';
 import SiteIcon from '@/app/browser/components/SiteIcon';
@@ -342,7 +343,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
   const engine = oneTimeEngine ?? preferred;
   const [usedEngine, setUsedEngine] = useState<string | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
-  const [captchaEngine, setCaptchaEngine] = useState<string | null>(null);
+  const [verification, setVerification] = useState(false);
   const [page, setPage] = useState(0);
   const [retryKey, setRetryKey] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -405,23 +406,19 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
     const searchUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(targetUrl)}&raw=true${privateProxyQuery(useBrowserStore.getState().isIncognito)}`;
 
     const response = await fetch(searchUrl, { signal: AbortSignal.timeout(28000) });
-    if (!response.ok) throw new Error(`Search request failed (HTTP ${response.status})`);
     if (response.headers.get('X-Veil-Blocked')) throw new Error('A filter blocked the search request.');
     const html = await response.text();
-
-    // Detect CAPTCHA / bot-block pages
-    const isCaptcha =
-      html.includes('anomaly-modal') ||
-      html.includes('unusual traffic') ||
-      html.includes('are not a robot') ||
-      html.includes('g-recaptcha') ||
-      (html.includes('challenge') && html.includes('confirm') && html.includes('human'));
-
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
+    // A verification form may arrive with 202, 403 or 429. Keep the
+    // interactive form at the provider, outside the compact result parser.
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const verification = doc.querySelector(
+      '#challenge-form, .anomaly-modal__modal, #captcha-form, #b_captcha, #challenge-running, form[action*="/sorry/"]'
+    );
+    if (verification) return { results: [], isCaptcha: true };
+    if (!response.ok) throw new Error(`Search request failed (HTTP ${response.status})`);
     const parsed = parseResults(doc, engine);
 
-    return { results: parsed, isCaptcha };
+    return { results: parsed, isCaptcha: false };
   }, [buildSearchUrl, parseResults]);
 
   // ── Main search effect ──
@@ -437,7 +434,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
       setMoreStatus('');
       setPage(0);
       setVisibleCount(30);
-      setCaptchaEngine(null);
+      setVerification(false);
       setKnowledgePanel(null);
       // Skip fetch if we have a valid cache entry
       if (cacheKey && searchCache.has(cacheKey) && !window.location.hash.includes('retry')) {
@@ -475,7 +472,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
             const result = await fetchAndParse(engine, cleanQuery);
             parsed = result.results;
             wasCaptcha = result.isCaptcha;
-            if (!parsed.length && wasCaptcha && alive) setCaptchaEngine(engine);
+            if (wasCaptcha && alive) setVerification(true);
           } catch (err) {
             if (engine === 'searxng') throw err;
             primaryError = err instanceof Error ? err.message : 'Search unavailable';
@@ -483,9 +480,8 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
 
           // Fallback sends the query to another provider, so require explicit opt-in.
           if (!alive) return;
-          const allowFallback = !oneTimeEngine && useBrowserStore.getState().settings.searchFallback && !useBrowserStore.getState().isIncognito;
+          const allowFallback = !wasCaptcha && !oneTimeEngine && useBrowserStore.getState().settings.searchFallback && !useBrowserStore.getState().isIncognito;
           if (allowFallback && parsed.length === 0 && engine !== 'yahoo' && engine !== 'searxng') {
-            console.log(`Primary engine "${engine}" returned 0 results${wasCaptcha ? ' (CAPTCHA detected)' : ''}, falling back to Yahoo...`);
             try {
               const fallbackResult = await fetchAndParse('yahoo', cleanQuery);
               if (fallbackResult.results.length > 0) {
@@ -600,8 +596,8 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
               setError(primaryError);
               setErrorDetail('Could not get results from ' + engine + '. Try again or choose a different provider for this search.');
             } else if (wasCaptcha) {
-              setError('Search engine returned a CAPTCHA challenge');
-              setErrorDetail(`${engine} detected automated access. Try switching to a different search engine in Settings, or try again later.`);
+              setError(engineNames[engine] + ' needs a human check');
+              setErrorDetail('Open the provider’s page to complete the check, or use another provider just for this search.');
             } else {
               setError('No results to display');
               setErrorDetail('Try different words, or open the results page on ' + engine + '.');
@@ -767,23 +763,6 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
               );
             })}
           </div>
-          {captchaEngine && usedFallback && (
-            <div className="flex items-center justify-between p-4 rounded-xl mt-2" style={{ background: 'var(--warning-surface, rgba(245, 158, 11, 0.1))', border: '1px solid var(--warning, #f59e0b)' }}>
-              <div className="flex items-center gap-3">
-                <AlertTriangle size={20} style={{ color: 'var(--warning, #f59e0b)' }} />
-                <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                  <strong>{captchaEngine}</strong> requested a CAPTCHA. This search used {usedEngine}. Your default search engine was not changed.
-                </span>
-              </div>
-              <button 
-                onClick={() => onNavigate(buildSearchUrl(captchaEngine, decodeQuery(query)))}
-                className="px-4 py-2 rounded-lg text-sm font-bold shadow-md transition-transform active:scale-95 whitespace-nowrap"
-                style={{ background: 'var(--warning, #f59e0b)', color: 'white' }}
-              >
-                Solve CAPTCHA
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="flex gap-8 items-start">
@@ -825,7 +804,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
                 </button>
                 {engine !== 'searxng' && (
                   <button type="button" className="glass-btn rounded-full px-4 py-2 text-sm"
-                    onClick={() => onNavigate(buildSearchUrl(engine, decoded))}>Open {engine} results</button>
+                    onClick={() => onNavigate(buildSearchUrl(engine, decoded))}>{verification ? 'Open human check' : 'Open ' + engineNames[engine] + ' results'}</button>
                 )}
                 <button type="button" className="glass-btn-accent rounded-full px-4 py-2 text-sm"
                   onClick={() => setOneTimeEngine(engine === 'bing' ? 'duckduckgo' : 'bing')}>
