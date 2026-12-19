@@ -71,9 +71,15 @@
   transition: transform .2s, background .2s;
 }
 .download:hover { background: #d9ff67; transform: translateY(-3px); }
-.platform { margin-top: 17px; color: #e1e6f3; font-size: 13px; }
-.platform span { padding-inline: 3px; }
-.platform a { text-decoration: underline; text-underline-offset: 3px; }
+.platform { margin-top: 17px; color: #e1e6f3; font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; }
+.platform a { font-weight: 600; text-underline-offset: 3px; display: inline-flex; align-items: center; gap: 7px; }
+.platform a::before { content: ""; border-radius: 50%; background: var(--lime); width: 6px; height: 6px; }
+.platform a:hover { text-decoration: underline; }
+.platform span { border-left: 1px solid #ffffff50; padding-left: 14px; }
+@media (max-width: 395px) {
+  .platform { flex-direction: column; }
+  .platform span { border: 0; padding: 0; }
+}
 
 .tour {
   width: min(82%, 1136px);
