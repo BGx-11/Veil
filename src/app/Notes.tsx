@@ -52,7 +52,7 @@ export default function Notes() {
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold flex items-center gap-2">
               <FileText size={18} className="text-purple-500" />
-              Secure Notes
+              Notes
             </h2>
             <button 
               onClick={createNote}
@@ -62,6 +62,7 @@ export default function Notes() {
             </button>
           </div>
           
+          <p className="text-xs text-[var(--text-secondary)]">Notes are saved locally without encryption.</p>
           <div className="relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]" />
             <input 
@@ -123,7 +124,7 @@ export default function Notes() {
             <textarea
               value={activeNote.content}
               onChange={(e) => updateNote(activeNote.id, { content: e.target.value })}
-              placeholder="Start typing your secure note here..."
+              placeholder="Start typing your note here..."
               className="flex-1 resize-none bg-transparent border-none outline-none text-[var(--text-secondary)] text-lg leading-relaxed placeholder-[var(--text-tertiary)]"
             />
           </div>

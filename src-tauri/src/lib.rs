@@ -1,9 +1,10 @@
 mod proxy;
 mod db;
 
-use proxy::start_proxy;
+use proxy::{start_proxy, DownloadRegistry, PrivateClients};
 use std::sync::Mutex;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use serde::Deserialize;
 use tauri::{Emitter, Manager};
 
@@ -38,8 +39,12 @@ impl Default for PrivacySettings {
 pub struct ProxyState {
     pub tor_enabled: Arc<Mutex<bool>>,
     pub tor_process: Mutex<Option<std::process::Child>>,
+    pub tor_generation: AtomicU64,
     pub privacy_settings: Arc<Mutex<PrivacySettings>>,
     pub blocked_count: Arc<Mutex<u64>>,
+    pub downloads: DownloadRegistry,
+    pub private_clients: PrivateClients,
+    pub private_owners: Mutex<std::collections::HashMap<String, Vec<String>>>,
 }
 
 #[tauri::command]
@@ -48,6 +53,20 @@ fn sync_privacy_settings(state: tauri::State<ProxyState>, settings: PrivacySetti
     *ps = settings;
     Ok("Settings synced".into())
 }
+
+#[tauri::command]
+fn register_private_session(window: tauri::Window, state: tauri::State<ProxyState>, session: String) -> Result<(), String> {
+    if !window.label().starts_with("incognito-") || session.len() > 64 || session.len() < 16 || !session.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+        return Err("Invalid private session".into());
+    }
+    let mut owners = state.private_owners.lock().map_err(|_| "Private session state unavailable")?;
+    let sessions = owners.entry(window.label().to_string()).or_default();
+    if !sessions.contains(&session) { sessions.push(session); }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_tor_enabled(state: tauri::State<ProxyState>) -> bool { *state.tor_enabled.lock().unwrap() }
 
 #[tauri::command]
 fn get_blocked_count(state: tauri::State<ProxyState>) -> u64 {
@@ -61,6 +80,7 @@ fn toggle_tor(state: tauri::State<ProxyState>, app_handle: tauri::AppHandle, ena
         return Ok(if enable { "Tor already enabled".into() } else { "Tor already disabled".into() });
     }
     *tor_enabled = enable;
+    let generation = state.tor_generation.fetch_add(1, Ordering::SeqCst) + 1;
     if enable {
         let app_clone = app_handle.clone();
         std::thread::spawn(move || {
@@ -103,7 +123,7 @@ fn toggle_tor(state: tauri::State<ProxyState>, app_handle: tauri::AppHandle, ena
             
             if tor_exe.exists() {
                 let _ = app_clone.emit("tor-log", "Starting local Tor daemon...");
-                let mut child = std::process::Command::new(&tor_exe)
+                let result = std::process::Command::new(&tor_exe)
                     .current_dir(&tor_dir)
                     .args([
                         "--DataDirectory",
@@ -114,16 +134,20 @@ fn toggle_tor(state: tauri::State<ProxyState>, app_handle: tauri::AppHandle, ena
                         tor_dir.join("data").join("geoip6").to_str().unwrap(),
                     ])
                     .stdout(std::process::Stdio::piped())
-                    .stderr(std::process::Stdio::piped())
-                    .spawn()
-                    .expect("Failed to start Tor");
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+                let mut child = match result { Ok(child) => child, Err(_) => { let _ = app_clone.emit("tor-log", "Tor error: could not start Tor. Requests remain blocked."); return; } };
 
                 let stdout = child.stdout.take().unwrap();
                 
                 // Store the child process so we can kill it later
                 if let Some(state) = app_clone.try_state::<ProxyState>() {
+                    let enabled = state.tor_enabled.lock().unwrap();
+                    if !*enabled || state.tor_generation.load(Ordering::SeqCst) != generation { let _ = child.kill(); let _ = child.wait(); return; }
                     let mut proc = state.tor_process.lock().unwrap();
                     *proc = Some(child);
+                } else {
+                    let _ = child.kill(); let _ = child.wait(); return;
                 }
 
                 use std::io::{BufRead, BufReader};
@@ -139,7 +163,7 @@ fn toggle_tor(state: tauri::State<ProxyState>, app_handle: tauri::AppHandle, ena
                     }
                 }
             } else {
-                let _ = app_clone.emit("tor-log", "Failed to setup Tor automatically. Please install manually.");
+                let _ = app_clone.emit("tor-log", "Tor error: setup failed. Requests remain blocked.");
             }
         });
         Ok("Tor enabled".into())
@@ -180,12 +204,13 @@ fn close_window(window: tauri::Window) {
 async fn open_incognito_window(app_handle: tauri::AppHandle) -> Result<(), String> {
     use tauri::{WebviewWindowBuilder, WebviewUrl};
     
-    let label = format!("incognito-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
+    let label = format!("incognito-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
     
     let _ = WebviewWindowBuilder::new(&app_handle, label, WebviewUrl::App("/browser/?incognito=true".into()))
         .title("Veil Browser - Incognito")
         .inner_size(1200.0, 800.0)
         .decorations(false)
+        .incognito(true)
         .build()
         .map_err(|e| e.to_string())?;
         
@@ -193,8 +218,9 @@ async fn open_incognito_window(app_handle: tauri::AppHandle) -> Result<(), Strin
 }
 
 #[tauri::command]
-async fn open_native_window(app_handle: tauri::AppHandle, url: String) -> Result<(), String> {
+async fn open_native_window(app_handle: tauri::AppHandle, state: tauri::State<'_, ProxyState>, url: String) -> Result<(), String> {
     use tauri::{WebviewWindowBuilder, WebviewUrl};
+    if *state.tor_enabled.lock().map_err(|_| "Tor state unavailable")? { return Err("External windows bypass Tor and cannot be opened while Tor is enabled.".into()); }
     
     let label = format!("native-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs());
     
@@ -215,33 +241,32 @@ fn open_file(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn pause_download(_id: String) -> Result<(), String> {
-    // Stub: Pause not yet implemented natively
-    Ok(())
+fn pause_download(state: tauri::State<ProxyState>, id: String) -> Result<String, String> {
+    let registry = state.downloads.lock().map_err(|_| "Download state unavailable")?;
+    let control = registry.get(&id).ok_or("Download is no longer active")?;
+    control.paused.store(true, Ordering::SeqCst);
+    Ok("paused".into())
 }
 
 #[tauri::command]
-fn resume_download(_id: String) -> Result<(), String> {
-    // Stub: Resume not yet implemented natively
-    Ok(())
+fn resume_download(state: tauri::State<ProxyState>, id: String) -> Result<String, String> {
+    let registry = state.downloads.lock().map_err(|_| "Download state unavailable")?;
+    let control = registry.get(&id).ok_or("Download is no longer active")?;
+    control.paused.store(false, Ordering::SeqCst);
+    Ok("resumed".into())
 }
 
 #[tauri::command]
-fn cancel_download(_id: String) -> Result<(), String> {
-    // Stub: Cancel not yet implemented natively
-    Ok(())
+fn cancel_download(state: tauri::State<ProxyState>, id: String) -> Result<String, String> {
+    let registry = state.downloads.lock().map_err(|_| "Download state unavailable")?;
+    let control = registry.get(&id).ok_or("Download is no longer active")?;
+    control.cancelled.store(true, Ordering::SeqCst);
+    Ok("cancelling".into())
 }
 
 #[tauri::command]
-async fn sync_data(encrypted_payload: String, device_id: String) -> Result<String, String> {
-    // E2E Encrypted Sync: cloud sync structure
-    // This is where we would send the payload to the Veil sync server.
-    // The payload is encrypted locally using the user's master password (AES-GCM).
-    // So the server never sees the plaintext data.
-    println!("Syncing encrypted payload of length {} for device {}", encrypted_payload.len(), device_id);
-    // Mock network delay
-    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
-    Ok("Sync successful".into())
+async fn sync_data(_encrypted_payload: String, _device_id: String) -> Result<String, String> {
+    Err("Sync is not available in this version.".into())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -249,13 +274,26 @@ pub fn run() {
     let tor_state = Arc::new(Mutex::new(false));
     let privacy_settings = Arc::new(Mutex::new(PrivacySettings::default()));
     let blocked_count = Arc::new(Mutex::new(0u64));
+    let downloads: DownloadRegistry = Arc::new(Mutex::new(std::collections::HashMap::new()));
+    let private_clients: PrivateClients = Arc::new(Mutex::new(std::collections::HashMap::new()));
     
     tauri::Builder::default()
         .manage(ProxyState {
             tor_enabled: tor_state.clone(),
             tor_process: Mutex::new(None),
+            tor_generation: AtomicU64::new(0),
             privacy_settings: privacy_settings.clone(),
             blocked_count: blocked_count.clone(),
+            downloads: downloads.clone(),
+            private_clients: private_clients.clone(),
+            private_owners: Mutex::new(std::collections::HashMap::new()),
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let state = window.state::<ProxyState>();
+                let sessions = state.private_owners.lock().ok().and_then(|mut owners| owners.remove(window.label())).unwrap_or_default();
+                if let Ok(mut clients) = state.private_clients.lock() { for session in sessions { clients.remove(&session); } };
+            }
         })
         .setup(move |app| {
             let app_handle = app.handle().clone();
@@ -270,7 +308,7 @@ pub fn run() {
             std::thread::spawn(move || {
                 let rt = tokio::runtime::Runtime::new().unwrap();
                 rt.block_on(async {
-                    start_proxy(tor_state, privacy_settings, blocked_count, app_handle).await;
+                    start_proxy(tor_state, privacy_settings, blocked_count, app_handle, downloads, private_clients).await;
                 });
             });
             Ok(())
@@ -278,6 +316,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             sync_privacy_settings,
             get_blocked_count,
+            get_tor_enabled,
+            register_private_session,
             toggle_tor,
             maximize_window,
             minimize_window,

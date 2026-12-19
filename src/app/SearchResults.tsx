@@ -3,7 +3,9 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Loader2, BookOpen, ExternalLink, Sparkles, Image as ImageIcon, ShoppingBag, Newspaper, Video, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { getSLMPipeline, removeSLMProgressCallback } from '@/lib/slm';
+import { privateProxyQuery } from '@/lib/privateSession';
 import { useBrowserStore } from '@/lib/store';
+import SiteIcon from '@/app/browser/components/SiteIcon';
 
 interface SearchResult {
   title: string;
@@ -321,6 +323,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
   const [usedFallback, setUsedFallback] = useState(false);
   const [captchaEngine, setCaptchaEngine] = useState<string | null>(null);
   const [page, setPage] = useState(0);
+  const [retryKey, setRetryKey] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Cache results so tab switching doesn't re-fetch
@@ -352,10 +355,37 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
   }, []);
 
   const fetchAndParse = useCallback(async (engine: string, q: string, pageNum: number = 0): Promise<{ results: SearchResult[]; isCaptcha: boolean }> => {
+    if (engine === 'searxng') {
+      let target: URL;
+      try {
+        const base = new URL(useBrowserStore.getState().settings.searxngUrl);
+        if (base.protocol !== 'https:' || base.username || base.password) throw new Error();
+        target = new URL('search', base.href.endsWith('/') ? base.href : `${base.href}/`);
+      } catch { throw new Error('Enter a valid HTTPS SearXNG instance URL in Settings.'); }
+      target.searchParams.set('q', q);
+      target.searchParams.set('format', 'json');
+      target.searchParams.set('pageno', String(pageNum + 1));
+      const response = await fetch(`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(target.href)}&raw=true${privateProxyQuery(useBrowserStore.getState().isIncognito)}`);
+      if (!response.ok) throw new Error(`SearXNG returned ${response.status}. Check that its JSON API is enabled.`);
+      const data = await response.json();
+      if (!Array.isArray(data.results)) throw new Error('The SearXNG response did not contain search results.');
+      const results: SearchResult[] = data.results.flatMap((item: unknown) => {
+        if (!item || typeof item !== 'object') return [];
+        const row = item as Record<string, unknown>;
+        if (typeof row.url !== 'string' || typeof row.title !== 'string') return [];
+        try {
+          const url = new URL(row.url);
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return [];
+          return [{ title: row.title, url: url.href, displayUrl: url.hostname, description: typeof row.content === 'string' ? row.content : '' }];
+        } catch { return []; }
+      });
+      return { results, isCaptcha: false };
+    }
     const targetUrl = buildSearchUrl(engine, q, pageNum);
-    const searchUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(targetUrl)}`;
+    const searchUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(targetUrl)}&raw=true${privateProxyQuery(useBrowserStore.getState().isIncognito)}`;
 
     const response = await fetch(searchUrl);
+    if (!response.ok) throw new Error(`Search request failed (${response.status})`);
     const html = await response.text();
 
     // Detect CAPTCHA / bot-block pages
@@ -381,7 +411,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
     
     const engine = useBrowserStore.getState().settings.searchEngine;
     const cleanQuery = decodeURIComponent(query);
-    const cacheKey = `${engine}:${cleanQuery}`;
+    const cacheKey = `${engine}:${engine === 'searxng' ? useBrowserStore.getState().settings.searxngUrl : ''}:${cleanQuery}`;
 
     // Skip fetch if we have a valid cache entry
     if (searchCache.has(cacheKey) && !window.location.hash.includes('retry')) {
@@ -423,11 +453,13 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
           wasCaptcha = result.isCaptcha;
           if (wasCaptcha && alive) setCaptchaEngine(engine);
         } catch (err: any) {
+          if (engine === 'searxng') throw err;
           console.warn(`Primary engine ${engine} failed:`, err.message);
         }
 
-        // ── Fallback to Yahoo if primary returned nothing ──
-        if (parsed.length === 0 && engine !== 'yahoo') {
+        // Fallback sends the query to another provider, so require explicit opt-in.
+        const allowFallback = useBrowserStore.getState().settings.searchFallback && !useBrowserStore.getState().isIncognito;
+        if (allowFallback && parsed.length === 0 && engine !== 'yahoo' && engine !== 'searxng') {
           console.log(`Primary engine "${engine}" returned 0 results${wasCaptcha ? ' (CAPTCHA detected)' : ''}, falling back to Yahoo...`);
           try {
             const fallbackResult = await fetchAndParse('yahoo', cleanQuery);
@@ -436,7 +468,6 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
               finalEngine = 'yahoo';
               if (alive) {
                 setUsedFallback(true);
-                useBrowserStore.getState().updateSettings({ searchEngine: 'yahoo' });
               }
             }
           } catch (err: any) {
@@ -445,7 +476,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
         }
 
         // ── Second fallback to Bing if Yahoo failed ──
-        if (parsed.length === 0 && engine !== 'bing') {
+        if (allowFallback && parsed.length === 0 && engine !== 'bing' && engine !== 'searxng') {
           try {
             const fallbackResult = await fetchAndParse('bing', cleanQuery);
             if (fallbackResult.results.length > 0) {
@@ -453,7 +484,6 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
               finalEngine = 'bing';
               if (alive) {
                 setUsedFallback(true);
-                useBrowserStore.getState().updateSettings({ searchEngine: 'bing' });
               }
             }
           } catch { /* all fallbacks exhausted */ }
@@ -543,8 +573,9 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
           }
         }
 
-        // ── Wikipedia Knowledge Panel ──
+        // Wikipedia is fetched directly by the webview, so skip it when Tor is requested.
         try {
+          if (useBrowserStore.getState().settings.torMode || useBrowserStore.getState().isIncognito || engine === 'searxng') throw new Error('Wikipedia lookup disabled for this search');
           const cleanQ = decodeURIComponent(query).trim();
           let wikiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(cleanQ)}`);
           let data = await wikiRes.json();
@@ -569,7 +600,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
       } catch (err: any) {
         if (alive) {
           setError(err.message);
-          setErrorDetail('The local proxy server may not be running. Make sure the Veil Browser backend is active.');
+          setErrorDetail(engine === 'searxng' ? 'Check the instance URL and ensure its JSON search API is enabled.' : 'The local proxy may be unavailable, or the search service may be blocking requests.');
         }
       } finally {
         if (alive) setLoading(false);
@@ -577,7 +608,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
     })();
 
     return () => { alive = false; if (progressCb) removeSLMProgressCallback(progressCb); };
-  }, [query, fetchAndParse]);
+  }, [query, fetchAndParse, retryKey]);
 
   const decoded = decodeURIComponent(query);
   const getDomain = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };
@@ -585,7 +616,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
   const handleRetry = () => {
     const engine = useBrowserStore.getState().settings.searchEngine;
     const cleanQuery = decodeURIComponent(query);
-    const cacheKey = `${engine}:${cleanQuery}`;
+    const cacheKey = `${engine}:${engine === 'searxng' ? useBrowserStore.getState().settings.searxngUrl : ''}:${cleanQuery}`;
     searchCache.delete(cacheKey);
 
     setResults([]);
@@ -593,8 +624,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
     setErrorDetail(null);
     setLoading(true);
     setPage(0);
-    window.location.hash = '#retry-' + Date.now();
-    window.location.hash = '';
+    setRetryKey(value => value + 1);
   };
 
   const handleLoadMore = async () => {
@@ -617,7 +647,8 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
           });
           cachedResults.current = deduped;
           // update cache
-          const cacheKey = `${usedEngine}:${cleanQuery}`;
+          const selectedEngine = useBrowserStore.getState().settings.searchEngine;
+          const cacheKey = `${selectedEngine}:${selectedEngine === 'searxng' ? useBrowserStore.getState().settings.searxngUrl : ''}:${cleanQuery}`;
           const cc = searchCache.get(cacheKey);
           if (cc) cc.results = deduped;
           return deduped;
@@ -665,16 +696,25 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
                       // Navigate to native search engines
                       const q = encodeURIComponent(decodeURIComponent(query));
                       const engine = useBrowserStore.getState().settings.searchEngine;
-                      const buildTabUrl = (eng: string, tid: string, q: string) => {
-                        // Google, Yahoo, and DuckDuckGo often block proxy requests for their sub-services.
-                        // We route sub-tabs to Bing to ensure they render natively and seamlessly inside Veil.
-                        if (tid === 'Images') return `https://www.bing.com/images/search?q=${q}`;
-                        if (tid === 'Videos') return `https://www.bing.com/videos/search?q=${q}`;
-                        if (tid === 'News') return `https://www.bing.com/news/search?q=${q}`;
-                        if (tid === 'Shopping') return `https://www.bing.com/shop?q=${q}`;
-                        return `https://www.bing.com/search?q=${q}`;
+                      const endpoints: Record<string, Record<string, string>> = {
+                        google: { Images: 'https://www.google.com/search?tbm=isch&q=', Videos: 'https://www.google.com/search?tbm=vid&q=', News: 'https://www.google.com/search?tbm=nws&q=', Shopping: 'https://www.google.com/search?tbm=shop&q=' },
+                        bing: { Images: 'https://www.bing.com/images/search?q=', Videos: 'https://www.bing.com/videos/search?q=', News: 'https://www.bing.com/news/search?q=', Shopping: 'https://www.bing.com/shop?q=' },
+                        duckduckgo: { Images: 'https://duckduckgo.com/?iax=images&ia=images&q=', Videos: 'https://duckduckgo.com/?iax=videos&ia=videos&q=', News: 'https://duckduckgo.com/?iar=news&ia=news&q=', Shopping: 'https://duckduckgo.com/?ia=shopping&q=' },
+                        brave: { Images: 'https://search.brave.com/images?q=', Videos: 'https://search.brave.com/videos?q=', News: 'https://search.brave.com/news?q=', Shopping: 'https://search.brave.com/search?q=' },
+                        yahoo: { Images: 'https://images.search.yahoo.com/search/images?p=', Videos: 'https://video.search.yahoo.com/search/video?p=', News: 'https://news.search.yahoo.com/search?p=', Shopping: 'https://search.yahoo.com/search?p=' },
                       };
-                      onNavigate(buildTabUrl(engine, tab.id, q));
+                      if (engine === 'searxng') {
+                        try {
+                          const base = new URL(useBrowserStore.getState().settings.searxngUrl);
+                          if (base.protocol !== 'https:') throw new Error();
+                          const target = new URL('search', base.href.endsWith('/') ? base.href : `${base.href}/`);
+                          target.searchParams.set('q', decodeURIComponent(query));
+                          target.searchParams.set('categories', ({ Images: 'images', Videos: 'videos', News: 'news', Shopping: 'general' } as Record<string, string>)[tab.id]);
+                          onNavigate(target.href);
+                        } catch { useBrowserStore.getState().addToast('Set a valid SearXNG instance in Settings.', 'warning'); }
+                      } else {
+                        onNavigate(`${endpoints[engine]?.[tab.id] || endpoints.bing[tab.id]}${q}`);
+                      }
                     }
                   }}
                   className="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors relative"
@@ -693,7 +733,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
               <div className="flex items-center gap-3">
                 <AlertTriangle size={20} style={{ color: 'var(--warning, #f59e0b)' }} />
                 <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                  <strong>{captchaEngine}</strong> requested a CAPTCHA. We've temporarily switched your search to {useBrowserStore.getState().settings.searchEngine}.
+                  <strong>{captchaEngine}</strong> requested a CAPTCHA. This search used {usedEngine} instead; your default search engine was not changed.
                 </span>
               </div>
               <button 
@@ -795,7 +835,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
                         onMouseLeave={e => { e.currentTarget.style.background = 'var(--glass-bg)'; e.currentTarget.style.borderColor = 'var(--glass-border)'; }}
                       >
                       <div className="flex items-center gap-2 mb-2">
-                        <img src={`https://icons.duckduckgo.com/ip3/${domain}.ico`} className="w-4 h-4 rounded-sm" alt="" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                        <SiteIcon url={r.url} size={16} />
                         <span className="text-xs font-medium truncate" style={{ color: 'var(--text-tertiary)' }}>{domain}</span>
                       </div>
                       <h3 className="text-base font-semibold mb-1.5 group-hover:underline decoration-2 underline-offset-2" style={{ color: 'var(--accent)', textDecorationColor: 'var(--accent-glow)' }}>

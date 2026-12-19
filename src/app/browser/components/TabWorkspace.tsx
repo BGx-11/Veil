@@ -14,21 +14,19 @@ import Notes from '@/app/Notes';
 import Inspector from '@/app/Inspector';
 import Bookmarks from '@/app/Bookmarks';
 import Passwords from '@/app/Passwords';
+import { privateProxyQuery } from '@/lib/privateSession';
 
-export default function TabWorkspace({ nav, wvRefs }: any) {
-  const { tabs, activeId, splitTabId, settings, updateSettings, updateTab, setTabs, findBarOpen, setFindBarOpen } = useBrowserStore();
+export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
+  const { tabs, activeId, splitTabId, settings, updateSettings, updateTab, setTabs, findBarOpen, setFindBarOpen, activeWebPanelUrl, isIncognito } = useBrowserStore();
   const [mounted, setMounted] = useState(false);
   const [discardedTabs, setDiscardedTabs] = useState<Set<string>>(new Set());
-  const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
   const inactivityTimers = useRef<Record<string, NodeJS.Timeout>>({});
 
   const navRef = useRef(nav);
   const tabsRef = useRef(tabs);
-  const activeIdRef = useRef(activeId);
   
   useEffect(() => { navRef.current = nav; }, [nav]);
   useEffect(() => { tabsRef.current = tabs; }, [tabs]);
-  useEffect(() => { activeIdRef.current = activeId; }, [activeId]);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -36,60 +34,22 @@ export default function TabWorkspace({ nav, wvRefs }: any) {
     const handleMessage = (e: MessageEvent) => {
       if (!e.data || !e.data.type) return;
       
-      let sourceTabId = activeIdRef.current;
-      for (const tab of tabsRef.current) {
-        const wv = wvRefs.current[tab.id];
-        if (wv && wv.contentWindow === e.source) {
-          sourceTabId = tab.id;
-          break;
-        }
-      }
-
-      if (e.data.type === 'navigate' && e.data.url) {
-        navRef.current(sourceTabId, e.data.url);
-      } else if (e.data.type === 'page-info' && e.data.title) {
-        updateTab(sourceTabId, { title: e.data.title });
-      } else if (e.data.type === 'favicon' && e.data.url) {
-        updateTab(sourceTabId, { favicon: e.data.url });
-      } else if (e.data.type === 'prefetch' && e.data.url) {
-        // Speculative Prerendering: Hit the proxy to warm up the OS/browser cache
-        fetch(`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(e.data.url)}`, { mode: 'no-cors' }).catch(() => {});
-      } else if (e.data.type === 'captcha-detected' && e.data.url) {
-        import('@tauri-apps/api/core').then(({ invoke }) => {
-          invoke('open_native_window', { url: e.data.url }).catch(console.error);
-        }).catch(() => {});
-        useBrowserStore.getState().addToast('Opening native window to solve CAPTCHA securely', 'info');
-      } else if (e.data.type === 'screenshot-result' && e.data.dataUrl) {
-        // Flash screen effect
-        const flash = document.createElement('div');
-        flash.className = 'fixed inset-0 bg-white/70 z-[99999] pointer-events-none transition-opacity duration-500';
-        document.body.appendChild(flash);
-        requestAnimationFrame(() => {
-          flash.style.opacity = '0';
-          setTimeout(() => flash.remove(), 500);
-        });
-        
-        setScreenshotPreview(e.data.dataUrl);
-
-        fetch(e.data.dataUrl)
-          .then(res => res.blob())
-          .then(async (blob) => {
-            try {
-              await navigator.clipboard.write([
-                new ClipboardItem({ 'image/png': blob })
-              ]);
-              useBrowserStore.getState().addToast('Screenshot copied to clipboard!', 'success');
-            } catch (err) {
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `veil-screenshot-${Date.now()}.png`;
-              a.click();
-              URL.revokeObjectURL(url);
-              useBrowserStore.getState().addToast('Screenshot saved to downloads', 'success');
-            }
-          })
-          .catch(() => useBrowserStore.getState().addToast('Screenshot processing failed', 'warning'));
+      const sourceTab = tabsRef.current.find(tab => wvRefs.current[tab.id]?.contentWindow === e.source);
+      if (!sourceTab) return;
+      const { type, url, title } = e.data;
+      if (type === 'navigate' && typeof url === 'string') {
+        try {
+          const parsed = new URL(url);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') navRef.current(sourceTab.id, parsed.href);
+        } catch { /* Ignore malformed page messages. */ }
+      } else if (type === 'page-info' && typeof title === 'string') {
+        updateTab(sourceTab.id, { title: title.slice(0, 300) });
+      } else if (type === 'favicon' && typeof url === 'string') {
+        try {
+          const icon = new URL(url);
+          const page = new URL(sourceTab.url);
+          if (icon.origin === page.origin && !icon.username && !icon.password) updateTab(sourceTab.id, { favicon: icon.href });
+        } catch { /* Ignore invalid page messages. */ }
       }
     };
     window.addEventListener('message', handleMessage);
@@ -160,7 +120,7 @@ export default function TabWorkspace({ nav, wvRefs }: any) {
     if (tab.url === 'veil://inspector') return <Inspector />;
     if (tab.url === 'veil://bookmarks') return <Bookmarks onNavigate={(u: string) => nav(tab.id, u)} />;
     if (tab.url === HISTORY) return <History onNavigate={(u: string) => nav(tab.id, u)} />;
-    if (tab.url === 'veil://settings') return <div className="w-full h-full overflow-y-auto bg-[var(--bg-base)]"><Settings settings={settings} onToggle={async (k: string, v?: any) => { updateSettings({ [k]: v !== undefined ? v : !(settings as any)[k] }); }} /></div>;
+    if (tab.url === 'veil://settings') return <div className="w-full h-full overflow-y-auto bg-[var(--bg-base)]"><Settings settings={settings} onToggle={onToggleSetting} /></div>;
     if (tab.url.startsWith('search://')) return <SearchResults query={tab.url.replace('search://', '')} onNavigate={(u: string) => nav(tab.id, u)} />;
 
     if (mounted) {
@@ -184,8 +144,10 @@ export default function TabWorkspace({ nav, wvRefs }: any) {
           >
             <div className="w-full h-full rounded-2xl overflow-hidden shadow-2xl relative" style={{ border: '1px solid var(--border-color)', background: 'white' }}>
               <iframe
-                ref={(el) => { if (el) wvRefs.current[tab.id] = el; }}
-                src={`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(tab.url)}${useBrowserStore.getState().isIncognito ? '&incognito=true' : ''}`}
+                ref={(el) => { if (el) wvRefs.current[tab.id] = el; else delete wvRefs.current[tab.id]; }}
+                onLoad={() => updateTab(tab.id, { loading: false, loadProgress: 100 })}
+                onError={() => updateTab(tab.id, { error: 'Failed to load page', loading: false })}
+                src={`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(tab.url)}${privateProxyQuery(isIncognito)}`}
                 style={{
                   width: '100%',
                   height: '100%',
@@ -193,7 +155,7 @@ export default function TabWorkspace({ nav, wvRefs }: any) {
                   background: 'white',
                   zoom: (tab.zoomLevel || 100) / 100,
                 }}
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                sandbox="allow-scripts allow-forms allow-popups"
                 title={tab.title}
               />
             </div>
@@ -255,7 +217,7 @@ export default function TabWorkspace({ nav, wvRefs }: any) {
 
         {/* Floating Web Panel */}
         <AnimatePresence>
-          {useBrowserStore.getState().activeWebPanelUrl && (
+          {activeWebPanelUrl && (
             <motion.div
               initial={{ x: '100%', opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
@@ -270,9 +232,9 @@ export default function TabWorkspace({ nav, wvRefs }: any) {
                 </button>
               </div>
               <iframe
-                src={`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(useBrowserStore.getState().activeWebPanelUrl!)}`}
+                src={`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(activeWebPanelUrl!)}${privateProxyQuery(isIncognito)}`}
                 className="w-full flex-1 border-none bg-white"
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+                sandbox="allow-scripts allow-forms allow-popups"
               />
             </motion.div>
           )}
@@ -294,7 +256,7 @@ export default function TabWorkspace({ nav, wvRefs }: any) {
 
       {/* Floating Web Panel */}
       <AnimatePresence>
-        {useBrowserStore.getState().activeWebPanelUrl && (
+        {activeWebPanelUrl && (
           <motion.div
             initial={{ x: '100%', opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
@@ -309,29 +271,14 @@ export default function TabWorkspace({ nav, wvRefs }: any) {
               </button>
             </div>
             <iframe
-              src={`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(useBrowserStore.getState().activeWebPanelUrl!)}`}
+              src={`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(activeWebPanelUrl!)}${privateProxyQuery(isIncognito)}`}
               className="w-full flex-1 border-none bg-white"
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+              sandbox="allow-scripts allow-forms allow-popups"
             />
           </motion.div>
         )}
       </AnimatePresence>
-      {screenshotPreview && (
-        <div className="fixed bottom-6 right-6 z-[9999] bg-[var(--bg-element)] border border-[var(--border-color)] rounded-xl shadow-2xl p-2 animate-in slide-in-from-bottom-5 fade-in duration-300">
-          <div className="relative group">
-            <img src={screenshotPreview} alt="Screenshot Preview" className="w-48 h-auto rounded-lg border border-[var(--border-color)] object-cover" />
-            <button 
-              onClick={() => setScreenshotPreview(null)}
-              className="absolute top-1 right-1 w-6 h-6 bg-black/50 hover:bg-black/80 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-            >
-              ✕
-            </button>
-            <div className="absolute bottom-1 left-1 right-1 bg-black/60 backdrop-blur-sm text-white text-[10px] py-1 px-2 rounded-md text-center opacity-0 group-hover:opacity-100 transition-opacity">
-              Copied to clipboard
-            </div>
-          </div>
-        </div>
-      )}
+
     </div>
   );
 }

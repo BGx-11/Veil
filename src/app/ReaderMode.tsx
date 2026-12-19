@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { sanitizeReaderHtml } from '@/lib/sanitizeReader';
+import { useBrowserStore } from '@/lib/store';
+import { privateProxyQuery } from '@/lib/privateSession';
 import { BookOpen, X, Type, Minus, Plus, Loader2, Play, Square } from 'lucide-react';
 
 import { unwrapProxyUrl } from '@/lib/store';
@@ -58,7 +61,7 @@ export default function ReaderMode({ isOpen, onClose, url }: ReaderModeProps) {
     }
 
     setLoading(true);
-    fetch(`http://127.0.0.1:8181/readability?url=${encodeURIComponent(realUrl)}`)
+    fetch(`http://127.0.0.1:8181/readability?url=${encodeURIComponent(realUrl)}${privateProxyQuery(useBrowserStore.getState().isIncognito)}`)
       .then(res => res.json())
       .then(data => { setContent(data); setLoading(false); })
       .catch(err => { setContent({ title: 'Error', content: '<p>Failed to parse article using Veil Backend.</p>', siteName: '' }); setLoading(false); });
@@ -171,7 +174,7 @@ export default function ReaderMode({ isOpen, onClose, url }: ReaderModeProps) {
               <div
                 className="markdown-body"
                 style={{ fontSize: `${fontSize}px`, color: t.text, lineHeight: 1.6 }}
-                dangerouslySetInnerHTML={{ __html: content.content }}
+                dangerouslySetInnerHTML={{ __html: sanitizeReaderHtml(content.content) }}
               />
             </article>
           ) : null}

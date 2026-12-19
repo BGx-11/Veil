@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { privateProxyQuery } from '@/lib/privateSession';
 import { useBrowserStore, isInternal, unwrapProxyUrl } from '@/lib/store';
 import { Code, Shield, Image as ImageIcon, Link as LinkIcon, FileJson, Loader2, AlertTriangle, CheckCircle, Search, Server, Cpu, Globe, MapPin } from 'lucide-react';
 import { parseNavigationInput } from '@/lib/urlParser';
@@ -35,12 +36,16 @@ export default function Inspector() {
   const [stats, setStats] = useState<InspectStats | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [source, setSource] = useState('');
+  const [showSource, setShowSource] = useState(false);
 
   useEffect(() => {
     if (!url) return;
     let alive = true;
     setLoading(true);
     setError('');
+    setStats(null);
+    setSource('');
 
     (async () => {
       try {
@@ -48,10 +53,10 @@ export default function Inspector() {
         if (isInternal(u)) {
           throw new Error('Cannot inspect internal browser pages or search views.');
         }
-        const domain = new URL(u).hostname;
+        new URL(u);
         
         // 1. Fetch from proxy with raw=true so we get unmodified HTML
-        const proxyUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(u)}&raw=true`;
+        const proxyUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(u)}&raw=true${privateProxyQuery(useBrowserStore.getState().isIncognito)}`;
         const res = await fetch(proxyUrl);
         if (!alive) return;
         
@@ -65,12 +70,13 @@ export default function Inspector() {
         const serverHeader = res.headers.get('server') || res.headers.get('x-powered-by') || 'Unknown';
         
         const html = await res.text();
+        if (alive) setSource(html);
         const parser = new DOMParser();
         const doc = parser.parseFromString(html, 'text/html');
 
         const title = doc.title || 'No title found';
         const description = doc.querySelector('meta[name="description"]')?.getAttribute('content') || '';
-        const generator = doc.querySelector('meta[name="generator"]')?.getAttribute('content') || 'Custom Built';
+        const generator = doc.querySelector('meta[name="generator"]')?.getAttribute('content') || 'Not provided';
         const metaTags = Array.from(doc.querySelectorAll('meta'))
           .map(m => ({ name: m.getAttribute('name') || m.getAttribute('property') || '', content: m.getAttribute('content') || '' }))
           .filter(m => m.name && m.content);
@@ -98,27 +104,7 @@ export default function Inspector() {
         let isp = 'Unknown';
         let location = 'Unknown';
 
-        // 2. Fetch DNS Info (Google DoH)
-        try {
-          const dnsRes = await fetch(`https://dns.google/resolve?name=${domain}`);
-          const dnsData = await dnsRes.json();
-          const answer = dnsData.Answer?.find((a: any) => a.type === 1); // A record
-          if (answer) {
-            ip = answer.data;
-            // 3. Fetch IP Info (proxied to avoid mixed-content blocking)
-            const proxyUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(`http://ip-api.com/json/${ip}`)}&raw=true`;
-            const ipRes = await fetch(proxyUrl);
-            if (ipRes.ok) {
-              const ipData = await ipRes.json();
-              if (ipData.status === 'success') {
-                isp = ipData.isp || ipData.org || 'Unknown';
-                location = `${ipData.city || ''}, ${ipData.country || ''}`.trim().replace(/^,|,$/g, '');
-              }
-            }
-          }
-        } catch (e) {
-          console.error("Failed to fetch DNS/IP info", e);
-        }
+        // Do not send the inspected domain to third-party DNS or geolocation services.
 
         const newStats: InspectStats = {
           title,
@@ -167,7 +153,7 @@ export default function Inspector() {
             </div>
             <div>
               <h1 className="text-2xl font-bold">Site Inspector</h1>
-              <p className="text-[var(--text-secondary)] text-sm">Analyze page structure, SEO, and security metrics.</p>
+              <p className="text-[var(--text-secondary)] text-sm">Inspect metadata and page structure from a fresh request. This is not a security audit.</p>
             </div>
           </div>
 
@@ -213,7 +199,7 @@ export default function Inspector() {
                   Security
                 </div>
                 <div className="text-xl font-bold flex items-center gap-2">
-                  {stats.https ? 'HTTPS Secure' : 'Insecure HTTP'}
+                  {stats.https ? 'HTTPS URL' : 'HTTP URL'}
                   {stats.https ? <CheckCircle size={16} className="text-green-500" /> : <AlertTriangle size={16} className="text-yellow-500" />}
                 </div>
               </div>
@@ -243,43 +229,13 @@ export default function Inspector() {
               </div>
             </div>
 
-            {/* Hosting & Infrastructure */}
-            <div className="rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] overflow-hidden">
-              <div className="p-4 border-b border-[var(--glass-border)] bg-[var(--glass-bg-active)] font-semibold flex items-center gap-2">
-                <Server size={16} className="text-indigo-500" />
-                Hosting & Infrastructure
+            <section className="rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="font-semibold">Page source</h2><p className="text-sm text-[var(--text-secondary)]">HTML from the latest inspection request; scripts are not executed.</p></div>
+                <button type="button" className="glass-btn px-4 py-2 rounded-lg" onClick={() => setShowSource(!showSource)}>{showSource ? 'Hide source' : 'View source'}</button>
               </div>
-              <div className="p-5 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6">
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold mb-1">
-                    <Globe size={12} /> Server IP
-                  </div>
-                  <div className="text-sm font-medium">{stats.ip || 'Unknown'}</div>
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold mb-1">
-                    <Server size={12} /> Hosting Provider
-                  </div>
-                  <div className="text-sm font-medium">{stats.isp || 'Unknown'}</div>
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold mb-1">
-                    <MapPin size={12} /> Location
-                  </div>
-                  <div className="text-sm font-medium">{stats.location || 'Unknown'}</div>
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold mb-1">
-                    <Cpu size={12} /> Tech Stack
-                  </div>
-                  <div className="text-sm font-medium flex flex-col gap-0.5">
-                    {stats.server !== 'Unknown' && <span>{stats.server}</span>}
-                    {stats.generator !== 'Custom Built' && <span className="text-[var(--text-secondary)]">{stats.generator}</span>}
-                    {stats.server === 'Unknown' && stats.generator === 'Custom Built' && <span>Unknown / Custom</span>}
-                  </div>
-                </div>
-              </div>
-            </div>
+              {showSource && <pre tabIndex={0} className="mt-4 max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs text-[var(--text-secondary)]"><code>{source}</code></pre>}
+            </section>
 
             {/* SEO Details */}
             <div className="rounded-xl border border-[var(--glass-border)] bg-[var(--glass-bg)] overflow-hidden">
@@ -313,11 +269,9 @@ export default function Inspector() {
                   
                   {stats.openGraph && Object.keys(stats.openGraph).length > 0 && (
                     <div>
-                      <div className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold mb-1">OpenGraph Image</div>
+                      <div className="text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold mb-1">OpenGraph image URL</div>
                       {stats.openGraph['image'] ? (
-                         <div className="mt-1 relative w-full max-w-[200px] rounded-lg overflow-hidden border border-[var(--glass-border)]">
-                            <img src={stats.openGraph['image']} alt="OG Image" className="w-full h-auto object-cover" />
-                         </div>
+                         <div className="text-sm break-all">{stats.openGraph['image']}</div>
                       ) : (
                          <div className="text-sm text-[var(--text-secondary)]">None</div>
                       )}

@@ -1,311 +1,107 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { Lock, Search, Plus, Trash2, Key, Globe, Eye, EyeOff, ShieldCheck, Copy, ShieldAlert } from 'lucide-react';
-import { useBrowserStore, PasswordEntry } from '@/lib/store';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Copy, Eye, EyeOff, KeyRound, Lock, Plus, Search, Trash2 } from 'lucide-react';
+import { secureDb } from '@/lib/secureDb';
+import { useBrowserStore, type PasswordEntry } from '@/lib/store';
+
+const emptyForm = { domain: '', username: '', password: '' };
+const inputClass = 'w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-element)] px-3 py-2.5 text-sm text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]';
+const buttonClass = 'rounded-lg border border-[var(--border-color)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--glass-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] disabled:opacity-50';
 
 export default function Passwords() {
   const { settings, updateSettings, addToast } = useBrowserStore();
-  const passwords = settings.passwords || [];
-  
-  const [searchQuery, setSearchQuery] = useState('');
+  const [initialized, setInitialized] = useState<boolean | null>(null);
+  const [unlocked, setUnlocked] = useState(false);
+  const [master, setMaster] = useState('');
+  const [confirmMaster, setConfirmMaster] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [passwords, setPasswords] = useState<PasswordEntry[]>([]);
+  const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [showPasswordMap, setShowPasswordMap] = useState<Record<string, boolean>>({});
-  const [confirmModal, setConfirmModal] = useState<{ title: string, message: string, onConfirm: () => void } | null>(null);
-  
-  const [formData, setFormData] = useState({ domain: '', username: '', password: '' });
-  const [isAdding, setIsAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [visible, setVisible] = useState<Record<string, boolean>>({});
+  const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  const filteredPasswords = useMemo(() => {
-    if (!searchQuery.trim()) return passwords;
-    const query = searchQuery.toLowerCase();
-    return passwords.filter(p => 
-      p.domain.toLowerCase().includes(query) || 
-      p.username.toLowerCase().includes(query)
-    );
-  }, [passwords, searchQuery]);
+  useEffect(() => {
+    let active = true;
+    secureDb.isInitialized().then(value => { if (active) setInitialized(value); }).catch(() => { if (active) setError('Could not open the local vault.'); });
+    return () => { active = false; secureDb.lock(); };
+  }, []);
 
-  const handleSave = () => {
-    if (!formData.domain || !formData.username || !formData.password) {
-      addToast('Please fill all fields', 'warning');
-      return;
-    }
+  const filtered = useMemo(() => {
+    const text = query.trim().toLocaleLowerCase();
+    return passwords.filter(entry => !text || entry.domain.toLocaleLowerCase().includes(text) || entry.username.toLocaleLowerCase().includes(text));
+  }, [passwords, query]);
 
-    if (editingId) {
-      const updated = passwords.map(p => 
-        p.id === editingId ? { ...p, ...formData, updatedAt: Date.now() } : p
-      );
-      updateSettings({ passwords: updated });
-      addToast('Password updated successfully', 'success');
-    } else {
-      const newEntry: PasswordEntry = {
-        id: Math.random().toString(36).slice(2, 11),
-        ...formData,
-        updatedAt: Date.now()
-      };
-      updateSettings({ passwords: [...passwords, newEntry] });
-      addToast('Password saved securely', 'success');
-    }
-    
-    setEditingId(null);
-    setFormData({ domain: '', username: '', password: '' });
-    setIsAdding(false);
+  const unlock = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (initialized === false && master !== confirmMaster) { setError('The master passwords do not match.'); return; }
+    setBusy(true); setError('');
+    try {
+      await secureDb.unlock(master);
+      const legacy = settings.passwords || [];
+      await secureDb.migratePasswords(legacy);
+      const entries = await secureDb.listPasswords();
+      if (legacy.length) updateSettings({ passwords: [] });
+      setPasswords(entries); setUnlocked(true); setInitialized(true); setMaster(''); setConfirmMaster('');
+      if (legacy.length) addToast('Existing passwords moved into the vault.', 'success');
+    } catch (cause) {
+      secureDb.lock();
+      setError(cause instanceof Error ? cause.message : 'Could not unlock the vault.');
+    } finally { setBusy(false); }
   };
 
-  const handleEdit = (entry: PasswordEntry) => {
-    setEditingId(entry.id);
-    setFormData({ domain: entry.domain, username: entry.username, password: entry.password });
+  const lock = () => { secureDb.lock(); setUnlocked(false); setPasswords([]); setVisible({}); setForm(emptyForm); setEditing(false); setEditingId(null); setDeleteId(null); };
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!form.domain.trim() || !form.username.trim() || !form.password) { setError('Fill in the website, username and password.'); return; }
+    setBusy(true); setError('');
+    try {
+      const entry = { ...form, domain: form.domain.trim(), username: form.username.trim(), id: editingId || crypto.randomUUID(), updatedAt: Date.now() };
+      await secureDb.savePassword(entry);
+      setPasswords(await secureDb.listPasswords()); setForm(emptyForm); setEditing(false); setEditingId(null);
+      addToast('Password saved.', 'success');
+    } catch { setError('Could not save the password. Your existing entries are unchanged.'); }
+    finally { setBusy(false); }
   };
-
-  const handleDelete = (id: string) => {
-    setConfirmModal({
-      title: 'Delete Password',
-      message: 'Are you sure you want to delete this password? This action cannot be undone.',
-      onConfirm: () => {
-        updateSettings({ passwords: passwords.filter(p => p.id !== id) });
-        addToast('Password deleted', 'info');
-      }
-    });
+  const remove = async (id: string) => {
+    setBusy(true); setError('');
+    try { await secureDb.deletePassword(id); setPasswords(await secureDb.listPasswords()); setDeleteId(null); }
+    catch { setError('Could not delete the password.'); }
+    finally { setBusy(false); }
   };
-
-  const toggleVisibility = (id: string) => {
-    setShowPasswordMap(prev => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  const copyToClipboard = (text: string, label: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      addToast(`${label} copied to clipboard`, 'success');
-    }).catch(() => {
-      addToast('Failed to copy', 'warning');
-    });
+  const copy = async (value: string) => {
+    try { await navigator.clipboard.writeText(value); addToast('Password copied.', 'success'); }
+    catch { addToast('Could not copy the password.', 'warning'); }
   };
 
   return (
-    <div className="w-full h-full overflow-y-auto bg-transparent relative flex flex-col pt-16 pb-20 px-8">
-      <div className="max-w-4xl w-full mx-auto space-y-8">
-        
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-3xl font-light tracking-tight text-[var(--text-primary)] mb-2 flex items-center gap-3">
-              <Lock className="text-[var(--accent-primary)]" size={32} />
-              Password Manager
-            </h1>
-            <p className="text-[var(--text-secondary)] flex items-center gap-2">
-              <ShieldCheck size={16} className="text-green-500" />
-              Your passwords are encrypted and stored locally in Veil.
-            </p>
-          </div>
-          <button
-            onClick={() => {
-              setEditingId(null);
-              setFormData({ domain: '', username: '', password: '' });
-              setIsAdding(true);
-              // Smooth scroll to editor
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl glass-btn-accent text-white font-medium shadow-md transition-transform active:scale-95"
-          >
-            <Plus size={18} /> Add Password
-          </button>
-        </div>
-
-        {/* Editor Panel */}
-        {(isAdding || editingId || formData.domain !== '' || formData.username !== '' || formData.password !== '') && (
-          <div className="glass-panel p-6 mb-8 animate-fade-in border border-[var(--accent-primary)] shadow-[0_0_20px_rgba(79,70,229,0.15)] relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-4 opacity-10 pointer-events-none">
-              <Key size={100} />
-            </div>
-            
-            <h3 className="text-lg font-bold text-[var(--text-primary)] mb-6 flex items-center gap-2">
-              {editingId ? 'Edit Password' : 'New Password'}
-            </h3>
-            
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-              <div className="space-y-2">
-                <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Website / Domain</label>
-                <div className="relative">
-                  <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]"><Globe size={16} /></div>
-                  <input
-                    type="text"
-                    placeholder="e.g. github.com"
-                    value={formData.domain}
-                    onChange={e => setFormData({ ...formData, domain: e.target.value })}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-lg glass-input border border-[var(--glass-border)] text-sm font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] outline-none"
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Username / Email</label>
-                <input
-                  type="text"
-                  placeholder="e.g. user@example.com"
-                  value={formData.username}
-                  onChange={e => setFormData({ ...formData, username: e.target.value })}
-                  className="w-full px-4 py-2.5 rounded-lg glass-input border border-[var(--glass-border)] text-sm font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] outline-none"
-                />
-              </div>
-              <div className="space-y-2 md:col-span-2">
-                <label className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Password</label>
-                <div className="relative">
-                  <input
-                    type={showPasswordMap['editor'] ? 'text' : 'password'}
-                    placeholder="Enter highly secure password"
-                    value={formData.password}
-                    onChange={e => setFormData({ ...formData, password: e.target.value })}
-                    className="w-full px-4 pr-12 py-2.5 rounded-lg glass-input border border-[var(--glass-border)] text-sm font-medium text-[var(--text-primary)] focus:border-[var(--accent-primary)] outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => toggleVisibility('editor')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors"
-                  >
-                    {showPasswordMap['editor'] ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => {
-                  setEditingId(null);
-                  setFormData({ domain: '', username: '', password: '' });
-                  setIsAdding(false);
-                }}
-                className="px-5 py-2.5 rounded-xl text-sm font-medium glass-btn text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSave}
-                className="px-5 py-2.5 rounded-xl text-sm font-medium glass-btn-accent text-white transition-all shadow-md"
-              >
-                {editingId ? 'Save Changes' : 'Save Password'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Search */}
-        <div className="relative mb-8">
-          <div className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--text-tertiary)]">
-            <Search size={18} />
-          </div>
-          <input
-            type="text"
-            placeholder="Search passwords..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            className="w-full pl-12 pr-4 py-3 rounded-2xl glass-panel border border-[var(--glass-border)] text-[var(--text-primary)] font-medium outline-none focus:border-[var(--accent-primary)] shadow-sm transition-all"
-          />
-        </div>
-
-        {/* Password List */}
-        {filteredPasswords.length === 0 ? (
-          <div className="glass-panel p-12 rounded-3xl flex flex-col items-center justify-center text-center">
-            <div className="w-16 h-16 rounded-full glass-btn text-[var(--text-tertiary)] flex items-center justify-center mb-4">
-              <ShieldAlert size={32} />
-            </div>
-            <h3 className="text-xl font-bold text-[var(--text-primary)] mb-2">No passwords found</h3>
-            <p className="text-[var(--text-secondary)]">
-              {searchQuery ? 'Try adjusting your search terms.' : 'Store your credentials securely in Veil.'}
-            </p>
-          </div>
+    <div className="h-full overflow-y-auto px-6 py-10 text-[var(--text-primary)] sm:px-10">
+      <div className="mx-auto max-w-3xl space-y-7">
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div><h1 className="text-2xl font-semibold">Passwords</h1><p className="mt-1 text-sm text-[var(--text-secondary)]">Encrypted on this device with your master password.</p></div>
+          {unlocked && <button className={buttonClass} onClick={lock}><Lock size={15} className="mr-2 inline" />Lock vault</button>}
+        </header>
+        {error && <p role="alert" className="rounded-lg border border-red-500/40 px-4 py-3 text-sm text-[var(--text-primary)]">{error}</p>}
+        {!unlocked ? (
+          <form onSubmit={unlock} className="max-w-lg space-y-5 rounded-xl border border-[var(--border-color)] bg-[var(--bg-element)] p-6">
+            <div><h2 className="text-lg font-semibold">{initialized === false ? 'Create a vault' : 'Unlock your vault'}</h2><p className="mt-1 text-sm text-[var(--text-secondary)]">{initialized === false ? 'Choose a master password of at least 12 characters. Veil cannot recover it if it is lost.' : 'Enter your master password to view your saved passwords.'}</p></div>
+            {(settings.passwords || []).length > 0 && <p className="text-sm text-[var(--text-secondary)]">Existing saved passwords will be moved into the encrypted vault after you unlock it.</p>}
+            <label className="block space-y-2 text-sm">Master password<input className={inputClass} type="password" autoComplete={initialized === false ? 'new-password' : 'current-password'} value={master} onChange={e => setMaster(e.target.value)} required /></label>
+            {initialized === false && <label className="block space-y-2 text-sm">Confirm master password<input className={inputClass} type="password" autoComplete="new-password" value={confirmMaster} onChange={e => setConfirmMaster(e.target.value)} required /></label>}
+            <button className={`${buttonClass} bg-[var(--accent-primary)] text-white`} disabled={busy || initialized === null} type="submit">{busy ? 'Opening…' : initialized === false ? 'Create vault' : 'Unlock'}</button>
+          </form>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {filteredPasswords.map(entry => {
-              const isVisible = showPasswordMap[entry.id];
-              return (
-                <div key={entry.id} className="glass-panel p-5 flex flex-col gap-4 group transition-all hover:border-[var(--glass-border-hover)] hover:shadow-md">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl glass-btn flex items-center justify-center text-[var(--accent-primary)] flex-shrink-0">
-                        <img 
-                          src={`https://icons.duckduckgo.com/ip3/${entry.domain}.ico`} 
-                          alt="" 
-                          className="w-5 h-5 rounded-sm"
-                          onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                        />
-                      </div>
-                      <div className="overflow-hidden">
-                        <h4 className="font-bold text-[var(--text-primary)] truncate">{entry.domain}</h4>
-                        <p className="text-xs text-[var(--text-tertiary)] truncate">{entry.username}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={() => handleEdit(entry)} className="p-2 rounded-lg glass-btn text-[var(--text-secondary)] hover:text-[var(--accent-primary)]" title="Edit">
-                        <Key size={14} />
-                      </button>
-                      <button onClick={() => handleDelete(entry.id)} className="p-2 rounded-lg glass-btn text-[var(--text-secondary)] hover:text-red-500" title="Delete">
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 mt-2">
-                    <div className="relative flex-1">
-                      <input 
-                        type={isVisible ? 'text' : 'password'}
-                        value={entry.password}
-                        readOnly
-                        className="w-full bg-black/5 dark:bg-white/5 border border-transparent rounded-lg px-3 py-1.5 text-sm font-mono text-[var(--text-primary)] outline-none"
-                      />
-                    </div>
-                    <button 
-                      onClick={() => toggleVisibility(entry.id)}
-                      className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] transition-colors glass-btn"
-                      title={isVisible ? "Hide" : "Show"}
-                    >
-                      {isVisible ? <EyeOff size={14} /> : <Eye size={14} />}
-                    </button>
-                    <button 
-                      onClick={() => copyToClipboard(entry.password, 'Password')}
-                      className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--accent-primary)] transition-colors glass-btn"
-                      title="Copy Password"
-                    >
-                      <Copy size={14} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <>
+            <div className="flex flex-wrap gap-3"><label className="relative min-w-48 flex-1"><Search size={16} className="absolute left-3 top-3 text-[var(--text-tertiary)]" /><span className="sr-only">Search passwords</span><input className={`${inputClass} pl-10`} placeholder="Search passwords" value={query} onChange={e => setQuery(e.target.value)} /></label><button className={buttonClass} onClick={() => { setForm(emptyForm); setEditingId(null); setEditing(true); setError(''); }}><Plus size={16} className="mr-2 inline" />Add password</button></div>
+            {editing && <form onSubmit={save} className="space-y-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-element)] p-5"><h2 className="font-semibold">{editingId ? 'Edit password' : 'New password'}</h2><div className="grid gap-4 sm:grid-cols-2"><label className="space-y-1 text-sm">Website<input className={inputClass} value={form.domain} onChange={e => setForm({ ...form, domain: e.target.value })} required /></label><label className="space-y-1 text-sm">Username<input className={inputClass} value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} required /></label></div><label className="block space-y-1 text-sm">Password<input className={inputClass} type="password" autoComplete="new-password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} required /></label><div className="flex gap-2"><button className={`${buttonClass} bg-[var(--accent-primary)] text-white`} disabled={busy}>Save</button><button type="button" className={buttonClass} onClick={() => { setEditing(false); setForm(emptyForm); setEditingId(null); }}>Cancel</button></div></form>}
+            {filtered.length === 0 ? <p className="py-10 text-sm text-[var(--text-secondary)]">{query ? 'No matching passwords.' : 'No passwords saved yet.'}</p> : <ul className="divide-y divide-[var(--border-color)] border-y border-[var(--border-color)]">{filtered.map(entry => <li key={entry.id} className="flex flex-wrap items-center gap-3 py-4"><div className="min-w-40 flex-1"><p className="break-all font-medium">{entry.domain}</p><p className="break-all text-sm text-[var(--text-secondary)]">{entry.username}</p><p className="mt-1 font-mono text-sm">{visible[entry.id] ? entry.password : '••••••••'}</p></div><div className="flex items-center gap-1"><button className={buttonClass} aria-label={visible[entry.id] ? `Hide password for ${entry.domain}` : `Show password for ${entry.domain}`} onClick={() => setVisible({ ...visible, [entry.id]: !visible[entry.id] })}>{visible[entry.id] ? <EyeOff size={16} /> : <Eye size={16} />}</button><button className={buttonClass} aria-label={`Copy password for ${entry.domain}`} onClick={() => copy(entry.password)}><Copy size={16} /></button><button className={buttonClass} aria-label={`Edit ${entry.domain}`} onClick={() => { setEditingId(entry.id); setForm({ domain: entry.domain, username: entry.username, password: entry.password }); setEditing(true); }}><KeyRound size={16} /></button><button className={buttonClass} aria-label={`Delete ${entry.domain}`} onClick={() => setDeleteId(entry.id)}><Trash2 size={16} /></button></div>{deleteId === entry.id && <div className="w-full text-sm">Delete this entry? <button className="ml-2 underline" disabled={busy} onClick={() => remove(entry.id)}>Delete</button><button className="ml-3 underline" onClick={() => setDeleteId(null)}>Cancel</button></div>}</li>)}</ul>}
+          </>
         )}
       </div>
-
-
-      {/* Confirmation Modal */}
-      {confirmModal && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/20 backdrop-blur-sm">
-          <div className="glass-panel-heavy p-6 w-full max-w-sm">
-            <h3 className="text-lg font-bold text-[var(--text-primary)] mb-2 tracking-tight">
-              {confirmModal.title}
-            </h3>
-            <p className="text-sm text-[var(--text-secondary)] mb-6">
-              {confirmModal.message}
-            </p>
-            <div className="flex justify-end gap-2 mt-2">
-              <button 
-                onClick={() => setConfirmModal(null)} 
-                className="px-4 py-2 rounded-xl text-sm font-medium glass-btn text-[var(--text-secondary)] hover:bg-[var(--surface-icon-hover)] transition-all"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={() => {
-                  confirmModal.onConfirm();
-                  setConfirmModal(null);
-                }}
-                className="px-4 py-2 rounded-xl text-sm font-medium glass-btn-accent shadow-md transition-all text-red-50"
-                style={{ background: 'var(--danger)' }}
-              >
-                Confirm
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

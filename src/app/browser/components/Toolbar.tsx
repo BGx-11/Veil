@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { PanelLeft, ArrowLeft, ArrowRight, RotateCw, Home, Lock, Unlock, Star, BookOpen, Columns2, Bot, Download, Search, Mic, ZoomIn, ZoomOut, Camera, Layers, Shield, Clock, Languages, Ghost } from 'lucide-react';
+import { PanelLeft, ArrowLeft, ArrowRight, RotateCw, Home, Lock, Unlock, Star, BookOpen, Columns2, Bot, Download, Search, Mic, ZoomIn, ZoomOut, Camera, Layers, Shield, Clock, Languages, Ghost, MoreHorizontal, Settings } from 'lucide-react';
 import { useBrowserStore, isInternal, unwrapProxyUrl, NEWTAB } from '@/lib/store';
 import { parseNavigationInput } from '@/lib/urlParser';
 import { invoke } from '@tauri-apps/api/core';
@@ -9,9 +9,9 @@ function ToolbarButton({ onClick, disabled, title, active, danger, children }: {
 }) {
   return (
     <button
-      onClick={onClick}
+      type="button" onClick={onClick}
       disabled={disabled}
-      title={title}
+      title={title} aria-label={title}
       className={`h-9 w-9 flex items-center justify-center rounded-full transition-all duration-300 disabled:opacity-30 disabled:cursor-not-allowed
         ${active ? 'bg-[var(--accent-primary)] text-white shadow-md' : 'bg-transparent hover:bg-[var(--surface-icon-hover)] text-[var(--text-secondary)]'}
         ${danger && !disabled ? 'text-red-500' : ''}`}
@@ -24,6 +24,7 @@ function ToolbarButton({ onClick, disabled, title, active, danger, children }: {
 // ─── Search Suggestions Hook ─────────────────────────────────────
 
 function useSearchSuggestions(inputValue: string, isFocused: boolean) {
+  const allowSuggestions = useBrowserStore(state => !state.isIncognito && state.settings.searchEngine === 'duckduckgo');
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -32,10 +33,11 @@ function useSearchSuggestions(inputValue: string, isFocused: boolean) {
   useEffect(() => {
     // Clear previous debounce
     if (debounceRef.current) clearTimeout(debounceRef.current);
+    if (abortRef.current) abortRef.current.abort();
 
     // Don't fetch if not focused, too short, or looks like a URL
     const trimmed = inputValue.trim();
-    if (!isFocused || trimmed.length < 2 || trimmed.includes('://') || trimmed.startsWith('veil://') || trimmed.startsWith('search://')) {
+    if (!allowSuggestions || !isFocused || trimmed.length < 2 || trimmed.includes('://') || trimmed.startsWith('veil://') || trimmed.startsWith('search://')) {
       setSuggestions([]);
       return;
     }
@@ -84,8 +86,9 @@ function useSearchSuggestions(inputValue: string, isFocused: boolean) {
 
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      abortRef.current?.abort();
     };
-  }, [inputValue, isFocused]);
+  }, [inputValue, isFocused, allowSuggestions]);
 
   const clearSuggestions = useCallback(() => setSuggestions([]), []);
 
@@ -104,6 +107,16 @@ export default function Toolbar({
   } = useBrowserStore();
 
   const [isFocused, setIsFocused] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const closeOutside = (event: PointerEvent) => { if (!toolsRef.current?.contains(event.target as Node)) setToolsOpen(false); };
+    const closeEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setToolsOpen(false); };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeEscape);
+    return () => { document.removeEventListener('pointerdown', closeOutside); document.removeEventListener('keydown', closeEscape); };
+  }, [toolsOpen]);
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1);
   const suggestionsRef = useRef<HTMLDivElement>(null);
   const active = tabs.find((t: any) => t.id === activeId);
@@ -136,14 +149,14 @@ export default function Toolbar({
   const allItems = React.useMemo(() => {
     const lowerInput = urlInput.trim().toLowerCase();
     if (!isFocused || lowerInput.length === 0) return [];
-    
-    const matchingTabs = tabs.filter(t => 
-      t.id !== activeId && 
+
+    const matchingTabs = tabs.filter(t =>
+      t.id !== activeId &&
       !isInternal(t.url) &&
       ((t.title || '').toLowerCase().includes(lowerInput) || t.url.toLowerCase().includes(lowerInput))
     ).slice(0, 3);
 
-    const matchingBookmarks = settings.bookmarks.filter((b: any) => 
+    const matchingBookmarks = settings.bookmarks.filter((b: any) =>
       (b.title || '').toLowerCase().includes(lowerInput) || b.url.toLowerCase().includes(lowerInput)
     ).slice(0, 3);
 
@@ -154,7 +167,7 @@ export default function Toolbar({
     matchingBookmarks.forEach(b => items.push({ type: 'bookmark', title: b.title || 'Bookmark', url: b.url }));
 
     suggestions.forEach(s => items.push({ type: 'suggestion', title: s, url: s, raw: s }));
-    
+
     return items;
   }, [isFocused, urlInput, suggestions, tabs, activeId, settings.bookmarks]);
 
@@ -249,7 +262,7 @@ export default function Toolbar({
 
   return (
     <div className="flex items-center px-4 pb-3 pt-2 gap-3 select-none bg-transparent">
-      
+
       {/* Left Navigation Controls */}
       <div className="flex items-center gap-2">
         <ToolbarButton onClick={goBack} disabled={!canGoBack} title="Back">
@@ -269,7 +282,7 @@ export default function Toolbar({
       {/* Center Search Bar */}
       <div className="flex-1 relative min-w-[150px] mx-1 sm:mx-2">
         <form
-          className={`flex items-center h-[38px] px-2 sm:px-3 gap-2 sm:gap-3 rounded-full transition-all duration-300 border ${isFocused ? 'bg-[var(--bg-element)]' : 'glass-input'}`}
+          className={`flex items-center h-[38px] px-2 sm:px-3 gap-2 sm:gap-3 rounded-lg transition-all duration-300 border ${isFocused ? 'bg-[var(--bg-element)]' : 'glass-input'}`}
           style={{ borderColor: isFocused ? 'var(--accent-primary)' : 'transparent', boxShadow: isFocused ? '0 0 0 2px var(--accent-glow)' : 'none' }}
           onSubmit={handleSubmit}
           onFocus={() => setIsFocused(true)}
@@ -285,15 +298,15 @@ export default function Toolbar({
               }
               const newVal = !settings.normalMode;
               updateSettings({ normalMode: newVal });
-              addToast(newVal ? 'Standard Mode Enabled' : 'Privacy Mode Active');
+              addToast(newVal ? 'Privacy filters paused.' : 'Privacy filters enabled.');
             }}
             className={`flex items-center justify-center gap-1.5 transition-all rounded-full h-7 px-2.5 flex-shrink-0 border hidden sm:flex
-              ${settings.torMode 
-                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500 hover:bg-emerald-500/20' : 
-                !settings.normalMode 
-                ? 'bg-fuchsia-500/10 border-fuchsia-500/20 text-fuchsia-500 hover:bg-fuchsia-500/20' : 
+              ${settings.torMode
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-500 hover:bg-emerald-500/20' :
+                !settings.normalMode
+                ? 'bg-[var(--surface-icon-bg)] border-[var(--border-color)] text-[var(--text-secondary)] hover:bg-[var(--surface-icon-hover)]' :
                 'bg-transparent border-transparent text-[var(--text-tertiary)] hover:bg-[var(--surface-icon-hover)]'}`}
-            title={settings.torMode ? "Tor Network Active" : (!settings.normalMode ? "Privacy Mode" : "Standard Browsing")}
+            title={settings.torMode ? `Tor: ${settings.torStatus || "disconnected"}` : (!settings.normalMode ? "Privacy filters on" : "Privacy filters off")}
           >
             {settings.torMode ? (
               <>
@@ -303,7 +316,7 @@ export default function Toolbar({
             ) : !settings.normalMode ? (
               <>
                 <Lock size={12} className="shrink-0" />
-                <span className="text-[11px] font-bold tracking-wide uppercase">Private</span>
+                <span className="text-[11px] font-semibold">Filters on</span>
               </>
             ) : (
               <Unlock size={12} className="shrink-0" />
@@ -326,19 +339,6 @@ export default function Toolbar({
             <ToolbarButton onClick={toggleReaderMode} disabled={!active || isInternal(active?.url || '')} title="Reader Mode" active={active?.readerMode}>
               <BookOpen size={14} />
             </ToolbarButton>
-            <ToolbarButton 
-              onClick={() => {
-                if (active && !isInternal(active.url)) {
-                  useBrowserStore.getState().updateTab(active.id, { 
-                    url: `https://translate.google.com/translate?sl=auto&tl=en&u=${encodeURIComponent(active.url)}` 
-                  });
-                }
-              }} 
-              disabled={!active || isInternal(active?.url || '')} 
-              title="Translate Page"
-            >
-              <Languages size={14} />
-            </ToolbarButton>
             <ToolbarButton onClick={toggleBookmark} title="Bookmark" active={isBookmarked}>
               <Star size={14} className={isBookmarked ? 'fill-current' : ''} />
             </ToolbarButton>
@@ -348,20 +348,20 @@ export default function Toolbar({
         {/* Search Suggestions Dropdown */}
         {isFocused && urlInput.trim().length > 0 && (() => {
           const lowerInput = urlInput.toLowerCase();
-          
-          const matchingTabs = tabs.filter(t => 
-            t.id !== activeId && 
+
+          const matchingTabs = tabs.filter(t =>
+            t.id !== activeId &&
             !isInternal(t.url) &&
             ((t.title || '').toLowerCase().includes(lowerInput) || t.url.toLowerCase().includes(lowerInput))
           ).slice(0, 3);
 
-          const matchingBookmarks = settings.bookmarks.filter((b: any) => 
+          const matchingBookmarks = settings.bookmarks.filter((b: any) =>
             (b.title || '').toLowerCase().includes(lowerInput) || b.url.toLowerCase().includes(lowerInput)
           ).slice(0, 3);
 
           // Combine all items into a single flat array for keyboard navigation
           const allItems: Array<{ type: string, title: string, url: string, raw?: string }> = [];
-          
+
           matchingTabs.forEach(t => allItems.push({ type: 'tab', title: t.title || 'Tab', url: t.url }));
           matchingBookmarks.forEach(b => allItems.push({ type: 'bookmark', title: b.title || 'Bookmark', url: b.url }));
 
@@ -386,7 +386,7 @@ export default function Toolbar({
                 if (item.type === 'tab') Icon = Layers;
                 if (item.type === 'bookmark') Icon = Star;
                 if (item.type === 'history') Icon = Clock;
-                
+
                 return (
                   <button
                     key={`${item.type}-${index}`}
@@ -440,10 +440,10 @@ export default function Toolbar({
       <div className="flex items-center gap-1.5">
         {/* Tor Status Indicator */}
         {settings.torMode && (
-          <div 
+          <div
             className={`hidden sm:flex text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full items-center gap-1.5 ${
-              settings.torStatus === 'connected' ? 'bg-green-500/10 text-green-600' : 
-              settings.torStatus === 'connecting' ? 'bg-yellow-500/10 text-yellow-600 animate-pulse' : 
+              settings.torStatus === 'connected' ? 'bg-green-500/10 text-green-600' :
+              settings.torStatus === 'connecting' ? 'bg-yellow-500/10 text-yellow-600 animate-pulse' :
               'bg-red-500/10 text-red-600'
             }`}
             title={`Tor Network: ${settings.torStatus || 'disconnected'}`}
@@ -481,48 +481,21 @@ export default function Toolbar({
           </div>
         )}
 
-        {/* Incognito */}
-        <ToolbarButton
-          onClick={() => {
-            invoke('open_incognito_window').catch(console.error);
-          }}
-          title="New Incognito Window"
-        >
-          <Ghost size={14} />
-        </ToolbarButton>
-
-        {/* Screenshot */}
-        <ToolbarButton
-          onClick={() => {
-            import('@/app/ScreenshotTool').then(mod => {
-              mod.captureScreenshot(addToast);
-            });
-          }}
-          title="Screenshot (Ctrl+Shift+S)"
-        >
-          <Camera size={14} />
-        </ToolbarButton>
-
-        {/* Tab Search */}
-        <ToolbarButton
-          onClick={() => useBrowserStore.getState().setTabSearchOpen(true)}
-          title="Command Palette (Ctrl+K)"
-        >
-          <Layers size={14} />
-        </ToolbarButton>
-
-        <div className="w-px h-5 mx-0.5 bg-[var(--text-tertiary)] opacity-30" />
-
-        <ToolbarButton onClick={toggleSplitView} title={splitTabId ? 'Exit Split View' : 'Split View'} active={!!splitTabId}>
-          <Columns2 size={14} />
-        </ToolbarButton>
-        <ToolbarButton onClick={() => setSlmOpen(!slmOpen)} title="Veil AI" active={slmOpen}>
-          <Bot size={16} />
-        </ToolbarButton>
-        <div className="w-px h-5 mx-0.5 bg-[var(--text-tertiary)] opacity-30" />
-        <ToolbarButton onClick={() => nav(active?.id || '', 'veil://downloads')} title="Downloads" active={active?.url === 'veil://downloads'}>
-          <Download size={16} />
-        </ToolbarButton>
+        <ToolbarButton onClick={() => useBrowserStore.getState().setTabSearchOpen(true)} title="Search tabs and commands (Ctrl+K)"><Layers size={16} /></ToolbarButton>
+        <ToolbarButton onClick={() => nav(active?.id || '', 'veil://downloads')} title="Downloads" active={active?.url === 'veil://downloads'}><Download size={16} /></ToolbarButton>
+        <div className="relative" ref={toolsRef}>
+          <button type="button" aria-label="More tools" aria-haspopup="menu" aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)} className="h-9 w-9 flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--surface-icon-hover)]"><MoreHorizontal size={18} /></button>
+          {toolsOpen && <div role="menu" className="absolute right-0 top-[calc(100%+8px)] z-[200] w-56 rounded-xl border border-[var(--border-color)] bg-[var(--glass-bg)] p-1.5 shadow-2xl">
+            {[
+              { label: 'New private window', icon: Ghost, run: () => invoke('open_incognito_window').catch(() => addToast('Could not open a private window', 'warning')) },
+              { label: 'Screenshot', icon: Camera, run: () => import('@/app/ScreenshotTool').then(mod => mod.captureScreenshot(addToast)) },
+              { label: splitTabId ? 'Exit split view' : 'Split view', icon: Columns2, run: toggleSplitView },
+              { label: 'Veil AI', icon: Bot, run: () => setSlmOpen(!slmOpen) },
+              { label: 'Translate page', icon: Languages, disabled: !active || isInternal(active.url), run: () => { if (active) nav(active.id, `https://translate.google.com/translate?sl=auto&tl=en&u=${encodeURIComponent(active.url)}`); } },
+              { label: 'Settings', icon: Settings, run: () => setIsSettingsOpen(true) },
+            ].map(item => <button key={item.label} type="button" role="menuitem" disabled={item.disabled} onClick={() => { setToolsOpen(false); void item.run(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--surface-icon-hover)] disabled:opacity-40"><item.icon size={16} className="text-[var(--text-secondary)]" />{item.label}</button>)}
+          </div>}
+        </div>
       </div>
     </div>
   );

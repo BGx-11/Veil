@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, Globe, Pin, Volume2, VolumeX, Plus, Settings as SettingsIcon, Shield, Clock, Download, Sidebar, TerminalSquare } from 'lucide-react';
+import SiteIcon from '@/app/browser/components/SiteIcon';
 import { useBrowserStore, type Tab, isInternal, getInternalTitle } from '@/lib/store';
 
 type Command = {
@@ -14,7 +15,7 @@ type Command = {
 };
 
 export default function TabSearch() {
-  const { tabs, activeId, setActiveId, tabSearchOpen, setTabSearchOpen, tabGroups, addTab, setIsIncognito, sidebarOpen, setSidebarOpen } = useBrowserStore();
+  const { tabs, activeId, setActiveId, tabSearchOpen, setTabSearchOpen, tabGroups, addTab, sidebarOpen, setSidebarOpen } = useBrowserStore();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -29,12 +30,12 @@ export default function TabSearch() {
 
   const commands: Command[] = useMemo(() => [
     { id: 'cmd-new', title: 'New Tab', subtitle: 'Open a new blank tab', icon: Plus, action: () => addTab() },
-    { id: 'cmd-new-incognito', title: 'New Incognito Tab', subtitle: 'Open a private browsing tab', icon: Shield, action: () => { setIsIncognito(true); addTab(); } },
+    { id: 'cmd-new-incognito', title: 'New Private Window', subtitle: 'Open a separate private window', icon: Shield, action: () => { import('@tauri-apps/api/core').then(({ invoke }) => invoke('open_incognito_window')).catch(() => useBrowserStore.getState().addToast('Could not open private window', 'warning')); } },
     { id: 'cmd-settings', title: 'Settings', subtitle: 'Open browser preferences', icon: SettingsIcon, action: () => addTab('veil://settings') },
     { id: 'cmd-history', title: 'History', subtitle: 'View browsing history', icon: Clock, action: () => addTab('veil://history') },
     { id: 'cmd-downloads', title: 'Downloads', subtitle: 'View downloaded files', icon: Download, action: () => addTab('veil://downloads') },
     { id: 'cmd-sidebar', title: 'Toggle Sidebar', subtitle: 'Show or hide the sidebar', icon: Sidebar, action: () => setSidebarOpen(!sidebarOpen) }
-  ], [addTab, setIsIncognito, sidebarOpen, setSidebarOpen]);
+  ], [addTab, sidebarOpen, setSidebarOpen]);
 
   const filteredItems = useMemo(() => {
     const q = query.toLowerCase().trim();
@@ -186,11 +187,7 @@ export default function TabSearch() {
                       onMouseEnter={() => setSelectedIndex(index)}
                     >
                       <div className="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0" style={{ background: 'var(--glass-bg-active)' }}>
-                        {tab.favicon ? (
-                          <img src={tab.favicon} className="w-4 h-4 rounded-sm" alt="" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                        ) : (
-                          <Globe size={14} style={{ color: 'var(--text-tertiary)' }} />
-                        )}
+                        <SiteIcon url={tab.url} iconUrl={tab.favicon} size={14} />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">

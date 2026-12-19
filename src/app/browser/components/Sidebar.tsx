@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, Diamond, MessageCircle, Phone, Heart, Clock, MoreHorizontal, User, FileText, LayoutGrid, Globe, Plus, X, Volume2, VolumeX, Video, Mic, Settings, Briefcase, Bookmark, ChevronDown, Check, Layers, Code, Ghost, Trash2 } from 'lucide-react';
+import { Sparkles, Diamond, MessageCircle, Phone, Heart, Clock, MoreHorizontal, User, FileText, LayoutGrid, Globe, Plus, X, Volume2, VolumeX, Video, Mic, Settings, Briefcase, Bookmark, ChevronDown, Check, Layers, Code, Ghost, Trash2, Download, KeyRound } from 'lucide-react';
 import { useBrowserStore, type Tab } from '@/lib/store';
+import SiteIcon from './SiteIcon';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
 const iconMap: Record<string, any> = {
@@ -41,7 +42,7 @@ export default function Sidebar() {
 
   const activeWorkspace = workspaces.find(w => w.id === activeWorkspaceId) || workspaces[0];
   
-  const workspaceTabs = tabs.filter(t => t.workspaceId === activeWorkspaceId);
+  const workspaceTabs = tabs.filter(t => (t.workspaceId || 'default') === activeWorkspaceId);
   const pinnedTabs = workspaceTabs.filter(t => t.pinned);
   const regularTabs = workspaceTabs.filter(t => !t.pinned);
   const sortedTabs = [...pinnedTabs, ...regularTabs];
@@ -56,7 +57,7 @@ export default function Sidebar() {
     const [reorderedItem] = newSorted.splice(sourceIndex, 1);
     newSorted.splice(destinationIndex, 0, reorderedItem);
 
-    const otherTabs = tabs.filter(t => t.workspaceId !== activeWorkspaceId || t.id === splitTabId);
+    const otherTabs = tabs.filter(t => (t.workspaceId || 'default') !== activeWorkspaceId);
     setTabs([...otherTabs, ...newSorted]);
   };
 
@@ -70,9 +71,9 @@ export default function Sidebar() {
       transition={{ type: "spring", stiffness: 300, damping: 30 }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      className="h-full flex flex-col flex-shrink-0 z-[100] relative"
+      className="h-full flex flex-col flex-shrink-0 z-[100] absolute left-0 top-0 overflow-hidden shadow-lg"
       style={{ 
-        background: 'transparent',
+        background: 'var(--bg-base)',
         borderRight: '1px solid var(--border-color)'
       }}
     >
@@ -82,19 +83,19 @@ export default function Sidebar() {
           <button onClick={() => addTab('veil://bookmarks')} title="Bookmarks" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-orange-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-orange-400 group">
             <Bookmark size={18} className="group-hover:scale-110 transition-transform" />
           </button>
-          <button onClick={() => addTab('veil://history')} title="History" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-emerald-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-emerald-400 group" style={{ display: isHovered ? 'flex' : 'none' }}>
+          <button onClick={() => addTab('veil://history')} title="History" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-emerald-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-emerald-400 group">
             <Clock size={18} className="group-hover:scale-110 transition-transform" />
           </button>
-          <button onClick={() => addTab('veil://downloads')} title="Downloads" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-pink-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-pink-400 group" style={{ display: isHovered ? 'flex' : 'none' }}>
-            <Heart size={18} className="group-hover:scale-110 transition-transform" />
+          <button onClick={() => addTab('veil://downloads')} title="Downloads" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-pink-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-pink-400 group">
+            <Download size={18} className="group-hover:scale-110 transition-transform" />
           </button>
-          <button onClick={() => addTab('veil://settings')} title="Settings" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-slate-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-slate-300 group" style={{ display: isHovered ? 'flex' : 'none' }}>
+          <button onClick={() => addTab('veil://settings')} title="Settings" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-slate-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-slate-300 group">
             <Settings size={18} className="group-hover:scale-110 transition-transform" />
           </button>
-          <button onClick={() => addTab('veil://passwords')} title="Passwords" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-indigo-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-indigo-400 group" style={{ display: isHovered ? 'flex' : 'none' }}>
-            <Globe size={18} className="group-hover:scale-110 transition-transform" />
+          <button onClick={() => addTab('veil://passwords')} title="Passwords" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-indigo-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-indigo-400 group">
+            <KeyRound size={18} className="group-hover:scale-110 transition-transform" />
           </button>
-          <button onClick={() => addTab('veil://inspector')} title="Site Inspector" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-blue-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-blue-400 group" style={{ display: isHovered ? 'flex' : 'none' }}>
+          <button onClick={() => addTab('veil://inspector')} title="Site Inspector" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-blue-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-blue-400 group">
             <Code size={18} className="group-hover:scale-110 transition-transform" />
           </button>
         </div>
@@ -245,10 +246,8 @@ export default function Sidebar() {
                           <div className={`flex-shrink-0 flex items-center justify-center w-6 h-6 transition-transform duration-300 ${isHoveredTab && !isActive ? 'scale-110' : ''}`}>
                             {tab.loading ? (
                               <div className="w-4 h-4 border-2 border-[var(--text-tertiary)] border-t-transparent rounded-full animate-spin" />
-                            ) : tab.favicon ? (
-                              <img src={tab.favicon} className="w-4 h-4 rounded-md shadow-sm" alt="" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
                             ) : (
-                              <Globe size={16} className="opacity-70" />
+                              <SiteIcon url={tab.url} iconUrl={tab.favicon} size={16} />
                             )}
                           </div>
 

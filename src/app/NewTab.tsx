@@ -1,18 +1,19 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Search, Plus, ExternalLink, Globe, Shield, Lock, Code, Sparkles, FileText, BookOpen, Star, Newspaper, ShoppingBag, Gamepad2, Music, Film, Briefcase, Heart, Network, Moon, Sun, CloudSun, Sunset } from 'lucide-react';
+import { Search, Plus, ExternalLink, Globe, Shield, Lock, Code, Sparkles, FileText, BookOpen, Star, Newspaper, ShoppingBag, Gamepad2, Music, Film, Briefcase, Heart, Network, Moon, Sun, CloudSun, Sunset, X, Mail } from 'lucide-react';
 import AuroraBackground from '@/app/browser/components/AuroraBackground';
 import { parseNavigationInput } from '@/lib/urlParser';
 import { useBrowserStore } from '@/lib/store';
 import { safeInvoke } from '@/lib/ipcLogger';
 import { invoke } from '@tauri-apps/api/core';
+import SiteIcon from '@/app/browser/components/SiteIcon';
 
 interface HistoryEntry { url: string; title: string; timestamp: number; favicon?: string; }
 
 const iconMap: Record<string, any> = {
   ExternalLink, Globe, Code, Sparkles, FileText, BookOpen,
-  Star, Newspaper, ShoppingBag, Gamepad2, Music, Film, Briefcase, Heart
+  Star, Newspaper, ShoppingBag, Gamepad2, Music, Film, Briefcase, Heart, Mail, Github: Code, Twitter: X, Youtube: Film
 };
 
 function getGreetingInfo() {
@@ -31,7 +32,7 @@ function getTopSites(history: HistoryEntry[], max: number = 6): { domain: string
       const u = new URL(entry.url);
       const domain = u.hostname;
       if (!domain || domain === '127.0.0.1') continue;
-      if (!domainCount[domain]) domainCount[domain] = { url: `https://${domain}`, count: 0 };
+      if (!domainCount[domain]) domainCount[domain] = { url: u.origin, count: 0 };
       domainCount[domain].count++;
     } catch { }
   }
@@ -42,7 +43,7 @@ function getTopSites(history: HistoryEntry[], max: number = 6): { domain: string
       domain,
       url: data.url,
       count: data.count,
-      favicon: `https://icons.duckduckgo.com/ip3/${domain}.ico`
+      favicon: ''
     }));
 }
 
@@ -58,6 +59,7 @@ export default function NewTab({ onNavigate }: NewTabProps) {
   const [newShortcutUrl, setNewShortcutUrl] = useState('');
 
   const settings = useBrowserStore(state => state.settings);
+  const isIncognito = useBrowserStore(state => state.isIncognito);
   const updateSettings = useBrowserStore(state => state.updateSettings);
   const torLogs = useBrowserStore(state => state.torLogs);
   const torStatus = settings.torStatus || 'disconnected';
@@ -68,10 +70,15 @@ export default function NewTab({ onNavigate }: NewTabProps) {
   const topSites = useMemo(() => getTopSites(globalHistory), [globalHistory]);
 
   useEffect(() => {
+    if (isIncognito || !(window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) { setGlobalHistory([]); return; }
+    let active = true;
+    const clearVisibleHistory = () => setGlobalHistory([]);
+    window.addEventListener('veil-history-cleared', clearVisibleHistory);
     invoke('get_history', { limit: 1000, offset: 0 })
-      .then(res => setGlobalHistory(res as HistoryEntry[]))
+      .then(res => { if (active) setGlobalHistory(res as HistoryEntry[]); })
       .catch(console.error);
-  }, []);
+    return () => { active = false; window.removeEventListener('veil-history-cleared', clearVisibleHistory); };
+  }, [isIncognito]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,191 +96,44 @@ export default function NewTab({ onNavigate }: NewTabProps) {
       case 'google': return 'Search with Google';
       case 'bing': return 'Search with Bing';
       case 'brave': return 'Search with Brave';
+      case 'searxng': return 'Search with SearXNG';
       default: return 'Search the web';
     }
   };
 
   const handleTorToggle = async () => {
     const newVal = !settings.torMode;
-    try {
-      await safeInvoke('toggle_tor', { enable: newVal });
+    updateSettings({ torStatus: newVal ? 'connecting' : 'disconnected' });
+    const result = await safeInvoke<string>('toggle_tor', { enable: newVal });
+    if (result) {
       updateSettings({ torMode: newVal });
-      addToast(newVal ? 'Tor Network connected' : 'Tor Network disconnected', newVal ? 'success' : 'info');
-    } catch (e) {
-      console.error(e);
-      addToast('Failed to toggle Tor mode', 'warning');
-    }
+      addToast(newVal ? 'Connecting to Tor…' : 'Tor disconnected.', 'info');
+    } else updateSettings({ torMode: settings.torMode, torStatus: settings.torStatus || 'disconnected' });
   };
 
   return (
-    <div className="w-full h-full overflow-y-auto relative flex flex-col items-center pt-8 bg-[var(--bg-primary)]">
-      <div className="absolute inset-0 z-0 opacity-60">
-        <AuroraBackground isDark={settings.darkMode} isIncognito={!settings.normalMode} />
-      </div>
-      
-      <div className={`relative z-10 flex flex-col items-center w-full min-h-full px-6 pb-20 ${topSites.length === 0 ? 'justify-center flex-1' : ''}`}>
-        <div className="flex items-center justify-center gap-4 text-5xl font-extrabold mb-2 tracking-tight drop-shadow-sm mt-8">
-          <greetingInfo.Icon size={44} className="text-[var(--accent-primary)]" />
-          <span className="text-gradient">{greetingInfo.text}</span>
-        </div>
-        <p className="text-base text-[var(--text-secondary)] mb-6 font-semibold tracking-wide uppercase">
-          {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-        </p>
-
-        {/* Search Bar */}
-        <form
-          className={`w-full max-w-[640px] mb-6 flex items-center gap-3 px-6 py-4 rounded-full transition-all duration-300
-            ${isFocused ? 'glass-input border-indigo-400 shadow-[0_0_0_3px_rgba(79,70,229,0.15)]' : 'glass-panel'}`}
-          onSubmit={handleSearch}
-        >
-          <div className="flex items-center justify-center w-10 h-10 rounded-full glass-panel shadow-inner text-[var(--accent-primary)]">
-            <Search size={18} />
-          </div>
-
-          <input
-            type="text"
-            placeholder={getSearchPlaceholder()}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onFocus={() => setIsFocused(true)}
-            onBlur={() => setIsFocused(false)}
-            className="flex-1 bg-transparent border-none outline-none text-[16px] text-[var(--text-primary)] placeholder-[var(--text-tertiary)] font-medium"
-          />
+    <div className="start-page">
+      <div className="start-content">
+        <header className="start-header"><h1>New tab</h1><span>{new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</span></header>
+        <form className={`start-search ${isFocused ? 'start-search-focused' : ''}`} onSubmit={handleSearch}>
+          <Search size={19} aria-hidden="true" />
+          <input type="text" placeholder={getSearchPlaceholder()} value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onFocus={() => setIsFocused(true)} onBlur={() => setIsFocused(false)} aria-label="Search or enter an address" />
+          <span className="start-search-hint" aria-hidden="true">↵</span>
         </form>
-
-        {/* Quick Mode Toggles */}
-        <div className="flex items-center gap-3 mb-6 max-w-[640px] w-full justify-center">
-          {/* Tor Mode Toggle */}
-          <div className="flex flex-col items-center gap-1 relative">
-            <button
-              onClick={handleTorToggle}
-              className={`group flex items-center gap-2.5 px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-300 border ${settings.torMode
-                  ? 'bg-green-500/15 border-green-500/40 text-green-400 shadow-[0_0_12px_rgba(34,197,94,0.15)]'
-                  : 'glass-btn border-[var(--border-color)] text-[var(--text-secondary)] hover:border-green-400/40 hover:text-green-400'
-                }`}
-            >
-              <Network size={16} className={settings.torMode && torStatus === 'connected' ? 'text-green-400' : 'text-[var(--text-secondary)]'} />
-              Tor Mode
-              {settings.torMode && torStatus === 'connected' && (
-                <span className="w-2 h-2 rounded-full bg-green-500" />
-              )}
-              {settings.torMode && torStatus === 'connecting' && (
-                <span className="w-2 h-2 rounded-full bg-yellow-500 animate-pulse" />
-              )}
-            </button>
-            {settings.torMode && torStatus === 'connecting' && torLogs.length > 0 && (
-              <span className="absolute top-[calc(100%+8px)] text-[10px] text-[var(--text-tertiary)] bg-[var(--surface-icon-bg)] border border-[var(--border-color)] px-3 py-1 rounded-full max-w-[200px] truncate shadow-sm whitespace-nowrap">
-                {torLogs[torLogs.length - 1]}
-              </span>
-            )}
+        <section className="start-section" aria-label="Shortcuts">
+          <div className="start-section-head"><h2>Shortcuts</h2><button type="button" onClick={() => setShowShortcutModal(true)}><Plus size={15} /> Add</button></div>
+          <div className="start-shortcuts">
+            {(settings.newTabShortcuts || []).map(shortcut => {
+              const IconComponent = iconMap[shortcut.icon] || Globe;
+              let domain = '';
+              try { domain = new URL(shortcut.url).hostname.replace(/^www\./, ''); } catch { domain = shortcut.url; }
+              return <button key={shortcut.id} onClick={() => onNavigate(shortcut.url)} className="start-shortcut"><span className="start-shortcut-icon"><SiteIcon url={shortcut.url} size={20}/></span><span className="start-shortcut-text"><strong>{shortcut.name}</strong><small>{domain}</small></span><span className="start-arrow" aria-hidden="true">↗</span></button>;
+            })}
           </div>
-
-          {/* Privacy Mode Toggle */}
-          <button
-            onClick={() => {
-              const newVal = !settings.normalMode;
-              updateSettings({ normalMode: newVal });
-              addToast(newVal ? 'Normal Mode Enabled' : 'Privacy Mode Active', 'info');
-            }}
-            className={`group flex items-center gap-2.5 px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-300 border ${!settings.normalMode
-                ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-400 shadow-[0_0_12px_rgba(79,70,229,0.15)]'
-                : 'glass-btn border-[var(--border-color)] text-[var(--text-secondary)] hover:border-indigo-400/40 hover:text-indigo-400'
-              }`}
-          >
-            {settings.normalMode ? <Globe size={15} /> : <Shield size={15} />}
-            {settings.normalMode ? 'Normal Mode' : 'Privacy Mode'}
-            {!settings.normalMode && (
-              <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
-            )}
-          </button>
-        </div>
-
-        {/* Dynamic Shortcuts Grid */}
-        <div className="flex flex-wrap items-center justify-center gap-4 max-w-[800px]">
-          {(settings.newTabShortcuts || []).map(shortcut => {
-            const IconComponent = iconMap[shortcut.icon] || Globe;
-            // Try to get a favicon URL from the shortcut URL
-            let faviconUrl = '';
-            try {
-              const domain = new URL(shortcut.url).hostname;
-              faviconUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(`https://icons.duckduckgo.com/ip3/${domain}.ico`)}&raw=true`;
-            } catch (e) { }
-
-            return (
-              <button
-                key={shortcut.id}
-                onClick={() => onNavigate(shortcut.url)}
-                className="group flex flex-col items-center justify-center gap-4 cursor-pointer p-4 rounded-2xl transition-all"
-              >
-                <div className="w-16 h-16 flex items-center justify-center rounded-2xl glass-btn text-[var(--text-secondary)] overflow-hidden">
-                  {faviconUrl ? (
-                    <img src={faviconUrl} alt="" className="w-8 h-8 object-contain" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                  ) : (
-                    <IconComponent size={28} />
-                  )}
-                </div>
-                <div className="text-[13px] font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
-                  {shortcut.name}
-                </div>
-              </button>
-            )
-          })}
-
-          {/* Add Shortcut Button */}
-          <button
-            onClick={() => setShowShortcutModal(true)}
-            className="group flex flex-col items-center justify-center gap-4 cursor-pointer p-4 rounded-2xl transition-all"
-          >
-            <div className="w-16 h-16 flex items-center justify-center rounded-2xl glass-btn text-[var(--text-tertiary)] group-hover:text-[var(--accent-primary)] transition-colors">
-              <Plus size={28} />
-            </div>
-            <div className="text-[13px] font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
-              Add shortcut
-            </div>
-          </button>
-        </div>
-
-        {/* Top Visited Sites */}
-        {topSites.length > 0 && (
-          <div className="w-full max-w-[640px] mb-4 mt-6 bg-[var(--surface-icon-bg)] border border-[var(--border-color)] p-6 rounded-2xl shadow-sm">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 bg-[var(--accent-surface)] rounded-xl text-[var(--accent-primary)] border border-[var(--border-color)]">
-                <Star size={18} />
-              </div>
-              <h3 className="text-base font-extrabold tracking-wider uppercase text-gradient">
-                Frequently Visited
-              </h3>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-              {topSites.slice(0, 3).map(site => (
-                <button
-                  key={site.domain}
-                  onClick={() => onNavigate(site.url)}
-                  className="flex items-center gap-3 p-3 rounded-xl glass-btn transition-all group border border-transparent hover:border-[var(--border-color)] hover:shadow-md bg-[var(--bg-element)] hover:bg-[var(--surface-icon-hover)]"
-                >
-                  <div className="w-8 h-8 rounded-lg bg-[var(--surface-icon-bg)] border border-[var(--border-color)] flex items-center justify-center p-1.5 flex-shrink-0">
-                    <img
-                      src={site.favicon?.startsWith('data:') ? site.favicon : `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(site.favicon || `https://icons.duckduckgo.com/ip3/${site.domain}.ico`)}&raw=true`}
-                      className="w-full h-full rounded-md object-contain"
-                      alt=""
-                      onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                    />
-                  </div>
-                  <div className="flex flex-col text-left overflow-hidden">
-                    <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate transition-colors group-hover:text-[var(--accent-primary)]">
-                      {site.domain.replace('www.', '')}
-                    </span>
-                    <span className="text-[11px] font-medium text-[var(--text-tertiary)] truncate group-hover:text-[var(--text-secondary)] transition-colors">
-                      {site.count} visits
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
+        </section>
+        {topSites.length > 0 && <section className="start-section" aria-label="Frequently visited"><div className="start-section-head"><h2>Frequently visited</h2></div><div className="start-visits">{topSites.slice(0, 3).map(site => <button key={site.domain} onClick={() => onNavigate(site.url)}><SiteIcon url={site.url} size={16}/><span>{site.domain.replace(/^www\./, '')}</span><small>{site.count} visits</small></button>)}</div></section>}
+        <footer className="start-footer"><button type="button" onClick={handleTorToggle}><span className={`status-dot ${settings.torMode && torStatus === 'connected' ? 'status-on' : ''}`}/>{settings.torMode ? (torStatus === 'connected' ? 'Tor connected' : 'Tor connecting') : 'Tor off'}</button><span className="start-divider"/><button type="button" onClick={() => { const newVal = !settings.normalMode; updateSettings({ normalMode: newVal }); addToast(newVal ? 'Privacy filters paused.' : 'Privacy filters enabled.', 'info'); }}><Shield size={14}/>{settings.normalMode ? 'Filters off' : 'Filters on'}</button></footer>
       </div>
-
       {showShortcutModal && (
         <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-md transition-opacity">
           <div className="bg-[var(--bg-primary)] shadow-[0_20px_60px_-15px_rgba(0,0,0,0.3)] border border-[var(--border-color)] rounded-[24px] p-8 w-full max-w-md flex flex-col relative overflow-hidden transform transition-all">

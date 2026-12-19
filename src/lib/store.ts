@@ -102,7 +102,9 @@ export interface BrowserSettings {
   torWarningDismissed?: boolean;
   bookmarks: {url: string, title: string, category?: string}[];
   blocklist: string[];
-  searchEngine: 'duckduckgo' | 'google' | 'bing' | 'brave' | 'yahoo';
+  searchEngine: 'duckduckgo' | 'google' | 'bing' | 'brave' | 'yahoo' | 'searxng';
+  searxngUrl: string;
+  searchFallback: boolean;
   sidebarApps: ShortcutItem[];
   newTabShortcuts: ShortcutItem[];
   notes: Note[];
@@ -134,7 +136,7 @@ export function unwrapProxyUrl(url: string): string {
 export function getInternalTitle(url: string): string {
   if (url === 'veil://settings') return 'Settings';
   if (url === 'veil://downloads') return 'Downloads';
-  if (url === 'veil://notes') return 'Secure Notes';
+  if (url === 'veil://notes') return 'Notes';
   if (url === 'veil://passwords') return 'Password Manager';
   if (url === 'veil://inspector') return 'Site Inspector';
   if (url === 'veil://history') return 'History';
@@ -237,6 +239,8 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
     bookmarks: [],
     blocklist: [],
     searchEngine: 'yahoo',
+    searxngUrl: '',
+    searchFallback: false,
     defaultZoom: 100,
     hasCompletedSetup: false,
     useVerticalTabs: true,

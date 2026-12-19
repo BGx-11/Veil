@@ -10,10 +10,11 @@ interface SettingsProps { settings: BrowserSettings; onToggle: (key: string, val
 const DEFAULT_LUCIDE_ICONS = ['Globe', 'Search', 'Mail', 'MessageCircle', 'Phone', 'Camera', 'Video', 'Music', 'Image', 'FileText', 'Folder', 'Box', 'LayoutGrid', 'List', 'Github', 'Twitter', 'Facebook', 'Youtube', 'Linkedin', 'Instagram', 'Figma', 'Framer', 'Slack', 'Trello', 'Heart', 'Star', 'Bookmark', 'Check', 'AlertCircle', 'Info', 'HelpCircle', 'Settings', 'User', 'Users', 'Home', 'Map', 'Navigation', 'Compass', 'Clock', 'Calendar', 'Watch', 'Bell', 'Volume2', 'Mic', 'Headphones', 'Battery', 'Wifi', 'Bluetooth', 'Cast', 'Monitor', 'Smartphone', 'Tablet', 'Laptop', 'Cpu', 'Database', 'Server', 'Cloud', 'Lock', 'Unlock', 'Key', 'Shield', 'Power', 'Sun', 'Moon', 'CloudRain', 'Wind', 'Thermometer', 'Droplet', 'Activity', 'TrendingUp', 'TrendingDown', 'BarChart', 'PieChart', 'Briefcase', 'ShoppingCart', 'CreditCard', 'Gift', 'Tag', 'PenTool', 'Edit', 'Scissors', 'Copy', 'Clipboard', 'Archive', 'Trash', 'Send', 'Paperclip', 'Link', 'Share', 'Download', 'Upload', 'Maximize', 'Minimize', 'ZoomIn', 'ZoomOut', 'RefreshCw', 'RotateCcw', 'RotateCw', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ChevronUp', 'ChevronDown', 'ChevronLeft', 'ChevronRight', 'Menu', 'MoreHorizontal', 'MoreVertical', 'Grid', 'List', 'Maximize2', 'Minimize2', 'Move', 'Crosshair', 'Target', 'Filter', 'Sliders', 'ToggleLeft', 'ToggleRight', 'Command', 'Hash', 'AtSign', 'Percent', 'DollarSign', 'Code', 'Terminal', 'Cpu', 'Cpu', 'Database', 'Server', 'HardDrive', 'Disc', 'Save', 'Camera', 'Video', 'Film', 'Monitor', 'Smartphone', 'Tablet', 'Laptop', 'Watch', 'Battery', 'BatteryCharging', 'Wifi', 'WifiOff', 'Bluetooth', 'Cast', 'Speaker', 'Headphones', 'Mic', 'MicOff', 'VolumeX', 'Volume1', 'Volume2', 'Bell', 'BellOff', 'Clock', 'AlarmClock', 'Calendar', 'Map', 'MapPin', 'Navigation', 'Compass', 'Crosshair', 'Thermometer', 'Droplet', 'Wind', 'Cloud', 'CloudRain', 'CloudSnow', 'CloudLightning', 'CloudDrizzle', 'Sun', 'Moon', 'Sunrise', 'Sunset', 'Umbrella', 'Activity', 'Heart', 'Star', 'Bookmark', 'Tag', 'Gift', 'ShoppingCart', 'CreditCard', 'Briefcase', 'Package', 'Inbox', 'Archive', 'Trash', 'Trash2', 'File', 'FileText', 'FilePlus', 'FileMinus', 'Folder', 'FolderPlus', 'FolderMinus', 'Image', 'Music', 'Video', 'Film', 'Camera', 'Link', 'Link2', 'Paperclip', 'Scissors', 'Copy', 'Clipboard', 'Edit', 'Edit2', 'Edit3', 'PenTool', 'Feather', 'Type', 'Bold', 'Italic', 'Underline', 'StrikeThrough', 'AlignLeft', 'AlignCenter', 'AlignRight', 'AlignJustify', 'List', 'CheckSquare', 'Square', 'Circle', 'Triangle', 'Hexagon', 'Octagon', 'Check', 'CheckCircle', 'X', 'XCircle', 'Plus', 'PlusCircle', 'PlusSquare', 'Minus', 'MinusCircle', 'MinusSquare', 'Info', 'HelpCircle', 'AlertCircle', 'AlertTriangle', 'User', 'UserPlus', 'UserMinus', 'UserCheck', 'UserX', 'Users', 'Smile', 'Frown', 'Meh', 'Eye', 'EyeOff', 'Lock', 'Unlock', 'Key', 'Shield', 'ShieldOff', 'Power', 'LogOut', 'LogIn', 'Settings', 'Sliders', 'Tool', 'Wrench', 'Hammer', 'Menu', 'MoreHorizontal', 'MoreVertical', 'Grid', 'Maximize', 'Minimize', 'Maximize2', 'Minimize2', 'Move', 'ZoomIn', 'ZoomOut', 'Search', 'Hash', 'AtSign', 'Percent', 'DollarSign', 'Command', 'Terminal', 'Code', 'GitBranch', 'GitCommit', 'GitMerge', 'GitPullRequest', 'Github', 'Gitlab', 'Trello', 'Figma', 'Framer', 'Codesandbox', 'Codepen', 'Slack', 'Twitch', 'Twitter', 'Facebook', 'Instagram', 'Linkedin', 'Youtube', 'Dribbble', 'Chrome', 'Firefox', 'Compass', 'Map', 'Navigation', 'Home', 'Globe', 'Mail', 'MessageCircle', 'MessageSquare', 'Phone', 'PhoneCall', 'PhoneForwarded', 'PhoneIncoming', 'PhoneMissed', 'PhoneOff', 'PhoneOutgoing', 'Printer', 'Cast', 'Airplay', 'Wifi', 'WifiOff', 'Bluetooth', 'Battery', 'BatteryCharging', 'Watch', 'Tablet', 'Smartphone', 'Monitor', 'Laptop', 'Cpu', 'Database', 'HardDrive', 'Server', 'Save', 'Disc', 'Camera', 'Video', 'Film', 'Music', 'Image', 'Mic', 'MicOff', 'VolumeX', 'Volume1', 'Volume2', 'Headphones', 'Speaker', 'Bell', 'BellOff', 'Calendar', 'Clock', 'AlarmClock', 'Cloud', 'CloudDrizzle', 'CloudLightning', 'CloudRain', 'CloudSnow', 'Moon', 'Sun', 'Sunrise', 'Sunset', 'Thermometer', 'Umbrella', 'Wind', 'Droplet', 'Activity', 'Heart', 'Star', 'Bookmark', 'Tag', 'Gift', 'ShoppingCart', 'CreditCard', 'Briefcase', 'Package', 'Inbox', 'Archive', 'Trash', 'Trash2', 'File', 'FileText', 'FilePlus', 'FileMinus', 'Folder', 'FolderPlus', 'FolderMinus', 'Link', 'Link2', 'Paperclip', 'Scissors', 'Copy', 'Clipboard', 'Edit', 'Edit2', 'Edit3', 'PenTool', 'Feather', 'Type', 'Bold', 'Italic', 'Underline', 'StrikeThrough', 'AlignLeft', 'AlignCenter', 'AlignRight', 'AlignJustify', 'List', 'CheckSquare', 'Square', 'Circle', 'Triangle', 'Hexagon', 'Octagon', 'Check', 'CheckCircle', 'X', 'XCircle', 'Plus', 'PlusCircle', 'PlusSquare', 'Minus', 'MinusCircle', 'MinusSquare', 'Info', 'HelpCircle', 'AlertCircle', 'AlertTriangle', 'User', 'UserPlus', 'UserMinus', 'UserCheck', 'UserX', 'Users', 'Smile', 'Frown', 'Meh', 'Eye', 'EyeOff', 'Lock', 'Unlock', 'Key', 'Shield', 'ShieldOff', 'Power', 'LogOut', 'LogIn', 'Settings', 'Sliders', 'Tool', 'Wrench', 'Hammer', 'Menu', 'MoreHorizontal', 'MoreVertical', 'Grid', 'Maximize', 'Minimize', 'Maximize2', 'Minimize2', 'Move', 'ZoomIn', 'ZoomOut', 'Search', 'Hash', 'AtSign', 'Percent', 'DollarSign', 'Command', 'Terminal', 'Code', 'GitBranch', 'GitCommit', 'GitMerge', 'GitPullRequest', 'Github', 'Gitlab', 'Trello', 'Figma', 'Framer', 'Codesandbox', 'Codepen', 'Slack', 'Twitch', 'Twitter', 'Facebook', 'Instagram', 'Linkedin', 'Youtube', 'Dribbble', 'Chrome', 'Firefox', 'Compass', 'Map', 'Navigation', 'Home', 'Globe', 'Mail', 'MessageCircle', 'MessageSquare', 'Phone', 'PhoneCall', 'PhoneForwarded', 'PhoneIncoming', 'PhoneMissed', 'PhoneOff', 'PhoneOutgoing', 'Printer', 'Cast', 'Airplay'].slice(0, 50); // Just a subset for simplicity
 
 
-function Toggle({ on, loading, onClick }: { on: boolean; loading: boolean; onClick: () => void }) {
+function Toggle({ on, loading, onClick, label = 'Setting' }: { on: boolean; loading: boolean; onClick: () => void; label?: string }) {
   return (
     <button
       onClick={onClick}
+      role="switch" aria-checked={on} aria-label={label} disabled={loading}
       className={`relative w-11 h-6 rounded-full transition-all duration-300 flex-shrink-0 ${on ? 'bg-[var(--accent-primary)] shadow-inner' : 'bg-[var(--surface-icon-bg)] shadow-inner border border-[var(--border-color)]'}`}
       style={{ opacity: loading ? 0.5 : 1, cursor: loading ? 'not-allowed' : 'pointer' }}
     >
@@ -56,14 +57,15 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
       title: 'Clear History',
       message: 'Are you sure you want to clear your browsing history? This action cannot be undone.',
       onConfirm: () => {
-        invoke('clear_history').catch(console.error);
-        useBrowserStore.getState().addToast('Browsing history cleared', 'success');
+        invoke('clear_history').then(() => { window.dispatchEvent(new Event('veil-history-cleared')); useBrowserStore.getState().addToast('Browsing history cleared', 'success'); }).catch(() => useBrowserStore.getState().addToast('Could not clear browsing history', 'warning'));
       }
     });
   };
 
   const handleExportSettings = () => {
-    const jsonStr = JSON.stringify(settings, null, 2);
+    // Passwords from older releases may still be awaiting vault migration.
+    const { passwords: _legacyPasswords, ...exportableSettings } = settings;
+    const jsonStr = JSON.stringify(exportableSettings, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const downloadAnchorNode = document.createElement('a');
@@ -94,39 +96,39 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
   };
 
   return (
-    <div className="w-full max-w-4xl mx-auto p-8 space-y-12 pb-20">
+    <div className="w-full max-w-4xl mx-auto px-4 py-5 sm:px-8 space-y-8 pb-14">
       <div className="mb-8">
-        <h1 className="text-3xl font-light tracking-tight text-[var(--text-primary)] mb-2" style={{ textShadow: '1px 1px 2px var(--neu-light)' }}>Browser Settings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)] mb-2">Browser Settings</h1>
         <p className="text-[var(--text-secondary)]">Customize your browsing experience and privacy controls.</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         
         {/* PRIVACY & TRACKING */}
-        <section className="glass-panel p-6">
+        <section className="settings-section">
           <div className="flex items-center gap-3 mb-6">
             <div className="p-3 bg-[var(--accent-surface)] rounded-xl text-[var(--accent-primary)] border border-[var(--border-color)]"><Shield size={20} /></div>
             <h2 className="text-lg font-medium text-[var(--text-primary)]">Privacy & Tracking</h2>
           </div>
           <div className="space-y-6">
             {[
-              { key: 'adBlocker', label: 'Ad & Tracker Blocker', desc: 'Blocks ads, trackers, and malware domains.' },
-              { key: 'stripReferer', label: 'Strip Referer Headers', desc: 'Prevents sites from knowing your origin page.' },
-              { key: 'blockCookies', label: 'Block 3rd-Party Cookies', desc: 'Prevents cross-site tracking via cookies.' }
+              { key: 'adBlocker', label: 'Ad & Tracker Blocker', desc: 'Filters known ad and tracker requests through the local proxy.' },
+              { key: 'stripReferer', label: 'Strip Referer Headers', desc: 'Removes the Referer header from supported proxy requests.' },
+              { key: 'blockCookies', label: 'Block proxy cookies', desc: 'Attempts to limit cookies on proxied requests; some sign-ins may break.' }
             ].map(item => (
               <div key={item.key} className="flex items-center justify-between">
                 <div className="pr-4">
                   <div className="font-medium text-[var(--text-primary)] text-sm">{item.label}</div>
                   <div className="text-xs text-[var(--text-secondary)] mt-1">{item.desc}</div>
                 </div>
-                <Toggle on={!!(settings as any)[item.key]} loading={loadingKey === item.key} onClick={() => handleToggle(item.key)} />
+                <Toggle on={!!(settings as any)[item.key]} loading={loadingKey === item.key} onClick={() => handleToggle(item.key)} label={item.label} />
               </div>
             ))}
           </div>
         </section>
 
         {/* NETWORK & FINGERPRINTING */}
-        <section className="glass-panel p-6">
+        <section className="settings-section">
           <div className="flex items-center gap-3 mb-6">
             <div className="p-3 bg-[var(--accent-surface)] rounded-xl text-[var(--accent-primary)] border border-[var(--border-color)]"><Network size={20} /></div>
             <h2 className="text-lg font-medium text-[var(--text-primary)]">Network Security</h2>
@@ -140,20 +142,19 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
                   {settings.torMode && torStatus === 'connected' && <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-green-500/20 text-green-600">Connected</span>}
                   {settings.torMode && torStatus === 'connecting' && <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-yellow-500/20 text-yellow-600 animate-pulse">Connecting</span>}
                 </div>
-                <div className="text-xs text-[var(--text-secondary)] mt-1">Route all traffic through the Tor network for maximum anonymity. Slower but untraceable.</div>
+                <div className="text-xs text-[var(--text-secondary)] mt-1">Routes supported proxy requests through Tor. Other browser features may connect directly; do not rely on Veil for anonymity.</div>
                 {settings.torMode && torStatus === 'connecting' && torLogs.length > 0 && (
                   <div className="text-[10px] text-[var(--accent)] mt-2 font-mono whitespace-nowrap overflow-hidden text-ellipsis">
                     {torLogs[torLogs.length - 1]}
                   </div>
                 )}
               </div>
-              <Toggle on={!!settings.torMode} loading={loadingKey === 'torMode'} onClick={() => handleToggle('torMode')} />
+              <Toggle on={!!settings.torMode} loading={loadingKey === 'torMode'} onClick={() => handleToggle('torMode')} label="Tor network mode" />
             </div>
 
             {[
-              { key: 'dnsOverHttps', label: 'DNS-over-HTTPS', desc: 'Encrypts DNS queries via Cloudflare (1.1.1.1)' },
               { key: 'httpsOnly', label: 'HTTPS-only mode', desc: 'Upgrade all connections to HTTPS.' },
-              { key: 'blockWebRTC', label: 'Block WebRTC IP Leak', desc: 'Prevents websites from detecting your real IP.' },
+              { key: 'blockWebRTC', label: 'Block WebRTC IP Leak', desc: 'Attempts to disable WebRTC in proxied pages; this does not guarantee IP protection.' },
               { key: 'canvasNoise', label: 'Canvas Fingerprint Noise', desc: 'Injects random noise into canvas reads.' }
             ].map(item => (
               <div key={item.key} className="flex items-center justify-between">
@@ -161,14 +162,14 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
                   <div className="font-medium text-[var(--text-primary)] text-sm">{item.label}</div>
                   <div className="text-xs text-[var(--text-secondary)] mt-1">{item.desc}</div>
                 </div>
-                <Toggle on={!!(settings as any)[item.key]} loading={loadingKey === item.key} onClick={() => handleToggle(item.key)} />
+                <Toggle on={!!(settings as any)[item.key]} loading={loadingKey === item.key} onClick={() => handleToggle(item.key)} label={item.label} />
               </div>
             ))}
           </div>
         </section>
 
         {/* CUSTOMIZATION */}
-        <section className="glass-panel p-6 md:col-span-2">
+        <section className="settings-section md:col-span-2">
           <div className="flex items-center gap-3 mb-8">
             <div className="p-3 bg-[var(--accent-surface)] rounded-xl text-[var(--accent-primary)] border border-[var(--border-color)]"><LayoutGrid size={20} /></div>
             <h2 className="text-lg font-medium text-[var(--text-primary)]">UI Customization</h2>
@@ -198,7 +199,7 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
             <div>
               <h3 className="text-sm font-semibold text-[var(--text-secondary)] mb-4 uppercase tracking-wider">Default Search Engine</h3>
               <div className="flex flex-wrap gap-4">
-                {['yahoo', 'duckduckgo', 'google', 'bing', 'brave'].map(engine => (
+                {['yahoo', 'duckduckgo', 'google', 'bing', 'brave', 'searxng'].map(engine => (
                   <button
                     key={engine}
                     onClick={() => handleToggle('searchEngine', engine)}
@@ -208,6 +209,17 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
                   </button>
                 ))}
               </div>
+              <div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-[var(--border-color)] p-4">
+                <div><div className="text-sm font-medium">Try another provider when search fails</div><p className="mt-1 text-xs text-[var(--text-secondary)]">Sends the query to Yahoo or Bing if the selected provider fails. Disabled in private windows.</p></div>
+                <Toggle on={!!settings.searchFallback} loading={loadingKey === 'searchFallback'} onClick={() => handleToggle('searchFallback')} label="Try another search provider" />
+              </div>
+              {settings.searchEngine === 'searxng' && (
+                <label className="block mt-4 text-sm text-[var(--text-secondary)]">
+                  SearXNG instance URL
+                  <input type="url" value={settings.searxngUrl || ''} onChange={e => useBrowserStore.getState().updateSettings({ searxngUrl: e.target.value })} placeholder="https://search.example.org" className="block w-full mt-2 rounded-lg border border-[var(--border-color)] bg-[var(--glass-bg)] px-3 py-2 text-[var(--text-primary)]" />
+                  <span className="block mt-2 text-xs">Choose an HTTPS instance you trust with your searches. Its JSON API must be enabled.</span>
+                </label>
+              )}
             </div>
 
             {/* Default Zoom */}
@@ -254,7 +266,7 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
         </section>
 
         {/* ADVANCED & DATA */}
-        <section className="glass-panel p-6 md:col-span-2">
+        <section className="settings-section md:col-span-2">
           <div className="flex items-center gap-3 mb-6">
             <div className="p-3 bg-[var(--accent-surface)] rounded-xl text-[var(--accent-primary)] border border-[var(--border-color)]"><Settings2 size={20} /></div>
             <h2 className="text-lg font-medium text-[var(--text-primary)]">Advanced & Data</h2>
@@ -264,7 +276,7 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
             <div className="space-y-6">
               <div>
                 <h3 className="text-sm font-semibold text-[var(--text-secondary)] mb-2 uppercase tracking-wider">Browsing Data</h3>
-                <p className="text-xs text-[var(--text-tertiary)] mb-4">Clear your local browsing history and cache.</p>
+                <p className="text-xs text-[var(--text-tertiary)] mb-4">Clear your saved browsing history. This does not clear cookies or cache.</p>
                 <button 
                   onClick={handleClearHistory}
                   className="px-6 py-3 rounded-xl text-sm font-medium bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-all flex items-center gap-2"
@@ -291,15 +303,16 @@ export default function Settings({ settings, onToggle }: SettingsProps) {
               </div>
             </div>
 
-            <div className="glass-panel rounded-2xl p-6 flex flex-col justify-center items-center text-center">
+            <div className="flex flex-col justify-center items-start text-left py-3">
               <div className="w-16 h-16 rounded-full glass-btn text-[var(--accent-primary)] flex items-center justify-center mb-4">
                 <Info size={32} />
               </div>
               <h3 className="text-lg font-bold text-[var(--text-primary)] mb-1">Veil Browser</h3>
-              <p className="text-sm text-[var(--text-secondary)] mb-4">Version 0.1.0 (Beta)</p>
+              <p className="text-sm text-[var(--text-secondary)] mb-4">Version 1.1.0 (Beta)</p>
               <p className="text-xs text-[var(--text-tertiary)] max-w-[200px] leading-relaxed">
-                An open-source, privacy-first browser engineered for speed and security.
+                An experimental browser with configurable privacy controls.
               </p>
+              <button type="button" onClick={() => { useBrowserStore.getState().updateSettings({ hasCompletedSetup: false }); window.dispatchEvent(new Event('veil-open-setup')); }} className="mt-4 rounded-lg border border-[var(--border-color)] px-4 py-2 text-sm text-[var(--text-primary)] hover:bg-[var(--surface-icon-hover)]">Run setup again</button>
             </div>
           </div>
         </section>

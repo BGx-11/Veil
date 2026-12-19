@@ -3,11 +3,14 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Clock, Search, Trash2, Globe, ExternalLink } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
+import { useBrowserStore } from '@/lib/store';
+import SiteIcon from '@/app/browser/components/SiteIcon';
 
 interface HistoryEntry { url: string; title: string; timestamp: number; favicon?: string }
 interface HistoryProps { onNavigate: (url: string) => void; }
 
 export default function History({ onNavigate }: HistoryProps) {
+  const isIncognito = useBrowserStore(state => state.isIncognito);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
@@ -26,13 +29,15 @@ export default function History({ onNavigate }: HistoryProps) {
   };
 
   useEffect(() => {
+    if (isIncognito) { setHistory([]); setLoading(false); return; }
     loadHistory();
-  }, []);
+  }, [isIncognito]);
 
   const handleClearHistory = async () => {
     try {
       await invoke('clear_history');
       setHistory([]);
+      window.dispatchEvent(new Event('veil-history-cleared'));
       setConfirmClear(false);
     } catch (e) {
       console.error('Failed to clear history', e);
@@ -127,7 +132,7 @@ export default function History({ onNavigate }: HistoryProps) {
         ) : history.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 gap-4">
             <Clock size={48} className="text-[var(--text-tertiary)] opacity-50" />
-            <p className="text-base font-medium text-[var(--text-tertiary)]">No browsing history yet.</p>
+            <p className="text-base font-medium text-[var(--text-tertiary)]">{isIncognito ? 'History is not shown in private windows.' : 'No browsing history yet.'}</p>
           </div>
         ) : grouped.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 gap-4">
@@ -152,7 +157,7 @@ export default function History({ onNavigate }: HistoryProps) {
                       onClick={() => onNavigate(entry.url)}
                     >
                       <div className="w-9 h-9 rounded-xl glass-btn flex items-center justify-center p-2 flex-shrink-0 border border-[var(--border-color)] shadow-sm">
-                        <img src={`https://icons.duckduckgo.com/ip3/${getDomain(entry.url)}.ico`} alt="" className="w-full h-full object-contain" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                        <SiteIcon url={entry.url} size={18} />
                       </div>
                       <div className="flex-1 min-w-0 text-left flex flex-col justify-center">
                         <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate group-hover:text-[var(--accent-primary)] transition-colors">

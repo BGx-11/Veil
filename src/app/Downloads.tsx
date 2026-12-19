@@ -37,8 +37,10 @@ export default function Downloads() {
   };
 
   const openFile = (path: string) => safeInvoke('open_file', { path });
-  const pauseDownload = (id: string) => safeInvoke('pause_download', { id });
-  const resumeDownload = (id: string) => safeInvoke('resume_download', { id });
+  const setPaused = async (id: string, pause: boolean) => {
+    const result = await safeInvoke<string>(pause ? 'pause_download' : 'resume_download', { id });
+    if (result) useBrowserStore.getState().addOrUpdateDownload({ id, isPaused: pause } as DownloadItem);
+  };
   const cancelDownload = (id: string) => safeInvoke('cancel_download', { id });
   const clearCompleted = () => clearCompletedDownloadsStore();
 
@@ -143,7 +145,7 @@ export default function Downloads() {
                 <div className="flex gap-2 flex-shrink-0">
                   {dl.state === 'progressing' && (
                     <>
-                      <ActionButton onClick={() => dl.isPaused ? resumeDownload(dl.id) : pauseDownload(dl.id)} title={dl.isPaused ? 'Resume' : 'Pause'}>
+                      <ActionButton onClick={() => setPaused(dl.id, !dl.isPaused)} title={dl.isPaused ? 'Resume' : 'Pause'}>
                         {dl.isPaused ? <Play size={13} /> : <Pause size={13} />}
                       </ActionButton>
                       <ActionButton onClick={() => cancelDownload(dl.id)} title="Cancel" danger>
