@@ -1,6 +1,8 @@
+import { pageMetadata } from '../metadata';
 import Guide from "../Guide";
 
-export const metadata = { title: "Terms & Conditions | Veil" };
+export const metadata = pageMetadata('/terms/', 'Terms and conditions | Veil Browser',
+  'Read the terms that apply to using Veil, its open-source Windows browser and third-party services.');
 
 export default function TermsPage() {
   return (

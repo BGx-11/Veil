@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import { description, pageMetadata, site } from "./metadata";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowDown, ArrowUpRight, Download, Plus } from "lucide-react";
@@ -11,9 +11,22 @@ const repository = "https://github.com/BGx-11/Veil";
 const release = `${repository}/releases/tag/v${version}`;
 const download = `${repository}/releases/latest/download/Veil_Browser_Setup`;
 
-export const metadata: Metadata = {
-  title: "Veil — An open-source browser for Windows",
-  description: "Try Veil’s reader, compare two pages side by side and take notes. Explore the browser or download the Windows release.",
+export const metadata = pageMetadata("/", "Veil Browser by BGx | Open-source browser for Windows", description);
+
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "WebSite", "@id": site + "/#website", name: "Veil", alternateName: "Veil Browser", url: site + "/" },
+    {
+      "@type": "SoftwareApplication", name: "Veil", alternateName: "Veil Browser",
+      description, url: site + "/", image: site + "/veil-browser.jpg",
+      applicationCategory: "BrowserApplication", operatingSystem: "Windows 10 or 11 (64-bit)",
+      softwareVersion: version, downloadUrl: download + ".exe", releaseNotes: release,
+      author: { "@type": "Person", name: "BGx", url: "https://iambgx.in/" },
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      isPartOf: { "@id": site + "/#website" },
+    },
+  ],
 };
 
 const questions = [
@@ -27,7 +40,7 @@ const questions = [
   },
   {
     title: "What can I do in the preview?",
-    body: <>Switch between a sample article, a reading view, a second page and a scratchpad. You can type in the scratchpad. The preview discards your notes when you reload this page.</>,
+    body: <>Switch between a sample article, a reading view, a second page and a scratchpad. You can type in the scratchpad. The preview discards your notes when you reload this page. <Link href="/guide/">Read the Windows guide</Link>.</>,
   },
   {
     title: "Can I use the reader without AI?",
@@ -42,6 +55,7 @@ const questions = [
 export default function LandingPage() {
   return (
     <div id="home" className={styles.site}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <div className={styles.sky} aria-hidden="true"><NightSky /></div>
       <header className={styles.header}>
         <a className={styles.brand} href="#home" aria-label="Veil home">
@@ -88,6 +102,7 @@ export default function LandingPage() {
       <footer className={styles.footer}>
         <a href="https://iambgx.in" className={styles.credit}>Made by <Image src="/bgx.svg" width={33} height={33} alt="BGx" /></a>
         <nav className={styles.links} aria-label="Footer">
+          <Link href="/guide/">Guide</Link>
           <Link href="/terms/">Terms</Link>
           <Link href="/privacy/">Privacy</Link>
           <a href={repository}>GitHub <ArrowUpRight size={14} /></a>
