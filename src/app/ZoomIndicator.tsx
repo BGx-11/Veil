@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { ZoomIn, ZoomOut } from 'lucide-react';
 import { useBrowserStore } from '@/lib/store';
 
 export default function ZoomIndicator() {
@@ -11,33 +11,20 @@ export default function ZoomIndicator() {
   const zoomLevel = active?.zoomLevel || 100;
   const [visible, setVisible] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const prevZoom = useRef(zoomLevel);
 
   useEffect(() => {
     if (zoomLevel !== prevZoom.current) {
-      setVisible(true);
       prevZoom.current = zoomLevel;
-
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-      timeoutRef.current = setTimeout(() => {
-        if (!hovered) setVisible(false);
-      }, 2500);
+      setVisible(true);
     }
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, [zoomLevel, hovered]);
+  }, [zoomLevel]);
 
-  // Keep visible while hovered
   useEffect(() => {
-    if (!hovered && visible) {
-      timeoutRef.current = setTimeout(() => setVisible(false), 1500);
-    }
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, [hovered]);
+    if (!visible || hovered) return;
+    const timeout = window.setTimeout(() => setVisible(false), 2500);
+    return () => window.clearTimeout(timeout);
+  }, [visible, hovered, zoomLevel]);
 
   if (zoomLevel === 100 && !visible) return null;
 

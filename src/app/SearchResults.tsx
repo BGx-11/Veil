@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Loader2, BookOpen, ExternalLink, Sparkles, Image as ImageIcon, ShoppingBag, Newspaper, Video, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { getSLMPipeline, removeSLMProgressCallback } from '@/lib/slm';
-import { useBrowserStore } from '@/lib/store';
+import { engineNames } from '@/lib/urlParser';
+import { privateProxyQuery } from '@/lib/privateSession';
+import { useBrowserStore, type BrowserSettings } from '@/lib/store';
+import SiteIcon from '@/app/browser/components/SiteIcon';
 
 interface SearchResult {
   title: string;
@@ -24,7 +27,25 @@ interface KnowledgePanelData {
   content_urls: { desktop: { page: string } };
 }
 
-const searchCache = new Map<string, any>();
+const searchCache = new Map<string, {
+  results: SearchResult[];
+  page?: number;
+  usedEngine: string;
+  usedFallback: boolean;
+  knowledgePanel?: KnowledgePanelData;
+  slmSummary?: string;
+}>();
+
+function getCacheKey(query: string, engine: string) {
+  const { settings, isIncognito } = useBrowserStore.getState();
+  if (isIncognito) return null;
+  return JSON.stringify([engine, settings.searxngUrl, settings.torMode,
+    settings.searchFallback, settings.slmConsent, query]);
+}
+
+function decodeQuery(query: string) {
+  try { return decodeURIComponent(query); } catch { return query; }
+}
 
 const TABS = [
   { id: 'All', icon: Search },
@@ -112,7 +133,7 @@ function parseDuckDuckGo(doc: Document): SearchResult[] {
     const displayUrlEl = node.querySelector('.result__url');
 
     if (titleAnchor) {
-      let rawHref = titleAnchor.getAttribute('href') || '';
+      const rawHref = titleAnchor.getAttribute('href') || '';
       const actualUrl = resolveUrl(rawHref, 'duckduckgo');
 
       // Skip if the URL is empty or just a DDG internal link
@@ -317,14 +338,17 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [activeTab, setActiveTab] = useState('All');
   const [visibleCount, setVisibleCount] = useState(30);
+  const preferred = useBrowserStore(state => state.settings.searchEngine);
+  const [oneTimeEngine, setOneTimeEngine] = useState<BrowserSettings['searchEngine'] | null>(null);
+  const engine = oneTimeEngine ?? preferred;
   const [usedEngine, setUsedEngine] = useState<string | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
-  const [captchaEngine, setCaptchaEngine] = useState<string | null>(null);
+  const [verification, setVerification] = useState(false);
   const [page, setPage] = useState(0);
+  const [retryKey, setRetryKey] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  // Cache results so tab switching doesn't re-fetch
-  const cachedResults = useRef<SearchResult[]>([]);
+  const [moreStatus, setMoreStatus] = useState('');
 
   const buildSearchUrl = useCallback((engine: string, q: string, pageNum: number = 0) => {
     switch (engine) {
@@ -352,281 +376,324 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
   }, []);
 
   const fetchAndParse = useCallback(async (engine: string, q: string, pageNum: number = 0): Promise<{ results: SearchResult[]; isCaptcha: boolean }> => {
+    if (engine === 'searxng') {
+      let target: URL;
+      try {
+        const base = new URL(useBrowserStore.getState().settings.searxngUrl);
+        if (base.protocol !== 'https:' || base.username || base.password) throw new Error();
+        target = new URL('search', base.href.endsWith('/') ? base.href : `${base.href}/`);
+      } catch { throw new Error('Enter a valid HTTPS SearXNG instance URL in Settings.'); }
+      target.searchParams.set('q', q);
+      target.searchParams.set('format', 'json');
+      target.searchParams.set('pageno', String(pageNum + 1));
+      const response = await fetch(`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(target.href)}&raw=true${privateProxyQuery(useBrowserStore.getState().isIncognito)}`);
+      if (!response.ok) throw new Error(`SearXNG returned ${response.status}. Check that its JSON API is enabled.`);
+      const data = await response.json();
+      if (!Array.isArray(data.results)) throw new Error('The SearXNG response did not contain search results.');
+      const results: SearchResult[] = data.results.flatMap((item: unknown) => {
+        if (!item || typeof item !== 'object') return [];
+        const row = item as Record<string, unknown>;
+        if (typeof row.url !== 'string' || typeof row.title !== 'string') return [];
+        try {
+          const url = new URL(row.url);
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return [];
+          return [{ title: row.title, url: url.href, displayUrl: url.hostname, description: typeof row.content === 'string' ? row.content : '' }];
+        } catch { return []; }
+      });
+      return { results, isCaptcha: false };
+    }
     const targetUrl = buildSearchUrl(engine, q, pageNum);
-    const searchUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(targetUrl)}`;
+    const searchUrl = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(targetUrl)}&raw=true${privateProxyQuery(useBrowserStore.getState().isIncognito)}`;
 
-    const response = await fetch(searchUrl);
+    const response = await fetch(searchUrl, { signal: AbortSignal.timeout(28000) });
+    if (response.headers.get('X-Veil-Blocked')) throw new Error('A filter blocked the search request.');
     const html = await response.text();
-
-    // Detect CAPTCHA / bot-block pages
-    const isCaptcha =
-      html.includes('anomaly-modal') ||
-      html.includes('unusual traffic') ||
-      html.includes('are not a robot') ||
-      html.includes('captcha') ||
-      html.includes('blocked') ||
-      (html.includes('challenge') && html.includes('confirm') && html.includes('human'));
-
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, 'text/html');
+    // A verification form may arrive with 202, 403 or 429. Keep the
+    // interactive form at the provider, outside the compact result parser.
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const verification = doc.querySelector(
+      '#challenge-form, .anomaly-modal__modal, #captcha-form, #b_captcha, #challenge-running, form[action*="/sorry/"]'
+    );
+    if (verification) return { results: [], isCaptcha: true };
+    if (!response.ok) throw new Error(`Search request failed (HTTP ${response.status})`);
     const parsed = parseResults(doc, engine);
 
-    return { results: parsed, isCaptcha };
+    return { results: parsed, isCaptcha: false };
   }, [buildSearchUrl, parseResults]);
 
   // ── Main search effect ──
   useEffect(() => {
     let alive = true;
-    let progressCb: any = null;
+    let progressCb: ((data: import('@/lib/slm').ModelProgress) => void) | undefined;
     
-    const engine = useBrowserStore.getState().settings.searchEngine;
-    const cleanQuery = decodeURIComponent(query);
-    const cacheKey = `${engine}:${cleanQuery}`;
+    const timer = window.setTimeout(async () => {
+      const cleanQuery = decodeQuery(query);
+      const cacheKey = getCacheKey(cleanQuery, engine);
 
-    // Skip fetch if we have a valid cache entry
-    if (searchCache.has(cacheKey) && !window.location.hash.includes('retry')) {
-      const cached = searchCache.get(cacheKey);
-      if (cached && cached.results) {
-        setResults(cached.results);
-        setUsedEngine(cached.usedEngine);
-        setUsedFallback(cached.usedFallback);
-        setKnowledgePanel(cached.knowledgePanel || null);
-        setSlmSummary(cached.slmSummary || null);
-        setLoading(false);
-        setError(null);
-        return;
+      setSlmGenerating(false);
+      setMoreStatus('');
+      setPage(0);
+      setVisibleCount(30);
+      setVerification(false);
+      setKnowledgePanel(null);
+      // Skip fetch if we have a valid cache entry
+      if (cacheKey && searchCache.has(cacheKey) && !window.location.hash.includes('retry')) {
+        const cached = searchCache.get(cacheKey);
+        if (cached && cached.results) {
+          setPage(cached.page ?? 0);
+          setResults(cached.results);
+          setUsedEngine(cached.usedEngine);
+          setUsedFallback(cached.usedFallback);
+          setKnowledgePanel(cached.knowledgePanel || null);
+          setSlmSummary(cached.slmSummary || null);
+          setLoading(false);
+          setError(null);
+          return;
+        }
       }
-    }
 
-    setLoading(true);
-    setError(null);
-    setErrorDetail(null);
-    setSlmSummary(null);
-    setResults([]);
-    setVisibleCount(30);
-    setPage(0);
-    setUsedFallback(false);
-    setCaptchaEngine(null);
-    cachedResults.current = [];
+      setLoading(true);
+      setError(null);
+      setErrorDetail(null);
+      setSlmSummary(null);
+      setResults([]);
+      setUsedFallback(false);
 
-    (async () => {
+
       try {
 
-        let parsed: SearchResult[] = [];
-        let finalEngine = engine;
-        let wasCaptcha = false;
+          let parsed: SearchResult[] = [];
+          let finalEngine = engine;
+          let wasCaptcha = false;
+          let primaryError = '';
 
-        // ── Try the primary search engine ──
-        try {
-          const result = await fetchAndParse(engine, cleanQuery);
-          parsed = result.results;
-          wasCaptcha = result.isCaptcha;
-          if (wasCaptcha && alive) setCaptchaEngine(engine);
-        } catch (err: any) {
-          console.warn(`Primary engine ${engine} failed:`, err.message);
-        }
-
-        // ── Fallback to Yahoo if primary returned nothing ──
-        if (parsed.length === 0 && engine !== 'yahoo') {
-          console.log(`Primary engine "${engine}" returned 0 results${wasCaptcha ? ' (CAPTCHA detected)' : ''}, falling back to Yahoo...`);
+          // ── Try the primary search engine ──
           try {
-            const fallbackResult = await fetchAndParse('yahoo', cleanQuery);
-            if (fallbackResult.results.length > 0) {
-              parsed = fallbackResult.results;
-              finalEngine = 'yahoo';
-              if (alive) {
-                setUsedFallback(true);
-                useBrowserStore.getState().updateSettings({ searchEngine: 'yahoo' });
-              }
-            }
-          } catch (err: any) {
-            console.warn('Yahoo fallback also failed:', err.message);
+            const result = await fetchAndParse(engine, cleanQuery);
+            parsed = result.results;
+            wasCaptcha = result.isCaptcha;
+            if (wasCaptcha && alive) setVerification(true);
+          } catch (err) {
+            if (engine === 'searxng') throw err;
+            primaryError = err instanceof Error ? err.message : 'Search unavailable';
           }
-        }
 
-        // ── Second fallback to Bing if Yahoo failed ──
-        if (parsed.length === 0 && engine !== 'bing') {
-          try {
-            const fallbackResult = await fetchAndParse('bing', cleanQuery);
-            if (fallbackResult.results.length > 0) {
-              parsed = fallbackResult.results;
-              finalEngine = 'bing';
-              if (alive) {
-                setUsedFallback(true);
-                useBrowserStore.getState().updateSettings({ searchEngine: 'bing' });
-              }
-            }
-          } catch { /* all fallbacks exhausted */ }
-        }
-
-        if (!alive) return;
-        setUsedEngine(finalEngine);
-
-        if (parsed.length > 0) {
-          // Deduplicate by URL
-          const seen = new Set<string>();
-          const deduped = parsed.filter(r => {
-            const key = r.url.replace(/\/$/, '').toLowerCase();
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-          });
-
-          setResults(deduped);
-          cachedResults.current = deduped;
-
-          // Initialize cache entry
-          const currentCache = { results: deduped, usedEngine: finalEngine, usedFallback: engine !== finalEngine };
-          searchCache.set(cacheKey, currentCache);
-
-          // ── SLM AI Summary ──
-          if (useBrowserStore.getState().settings.slmConsent) {
-            setSlmGenerating(true);
-          (async () => {
+          // Fallback sends the query to another provider, so require explicit opt-in.
+          if (!alive) return;
+          const allowFallback = !wasCaptcha && !oneTimeEngine && useBrowserStore.getState().settings.searchFallback && !useBrowserStore.getState().isIncognito;
+          if (allowFallback && parsed.length === 0 && engine !== 'yahoo' && engine !== 'searxng') {
             try {
-              progressCb = (data: any) => {
-                if (data.status === 'downloading' && alive) {
-                  setSlmProgress('Downloading Veil Neural Engine...');
-                  setDownloadProgress((data.loaded / data.total) * 100);
-                } else if (data.status === 'init' && alive) {
-                  setSlmProgress('Initializing AI Engine...');
-                  setDownloadProgress(0);
-                } else if (data.status === 'ready' && alive) {
-                  setSlmProgress('Summarizing results...');
+              const fallbackResult = await fetchAndParse('yahoo', cleanQuery);
+              if (fallbackResult.results.length > 0) {
+                parsed = fallbackResult.results;
+                finalEngine = 'yahoo';
+                if (alive) {
+                  setUsedFallback(true);
                 }
-              };
-              const engine = await getSLMPipeline(progressCb);
-              const contextText = deduped.slice(0, 3).map((r) => r.title + ': ' + r.description).join('\n');
-              const messagesArray = [
-                { role: 'system', content: 'You are Veil AI, a highly intelligent browser assistant. Your task is to read the provided search results and synthesize a precise, exceptionally well-reasoned, and accurate summary paragraph that directly answers the user\'s query. Ensure it is factually correct and concise.' },
-                { role: 'user', content: `Query: ${cleanQuery}\n\nResults:\n${contextText}` }
-              ];
-              
-              const chunks = await engine.chat.completions.create({
-                messages: messagesArray,
-                temperature: 0.1,
-                top_p: 0.9,
-                stream: true,
-              });
-
-              let fullText = "";
-              for await (const chunk of chunks) {
-                if (!alive) {
-                  engine.interruptGenerate();
-                  break;
-                }
-                const text = chunk.choices[0]?.delta?.content || "";
-                fullText += text;
-                setSlmSummary(fullText);
               }
-              
-              if (alive) {
-                const cc = searchCache.get(cacheKey);
-                if (cc) cc.slmSummary = fullText;
-              }
-            } catch (e: any) {
-              if (alive) { setSlmProgress(`AI Error: ${e.message}`); setSlmGenerating(false); }
-            } finally {
-              if (alive) setSlmGenerating(false);
-            }
-          })();
-          } else {
-            setSlmGenerating(false);
-          }
-        } else {
-          if (wasCaptcha) {
-            setError('Search engine returned a CAPTCHA challenge');
-            setErrorDetail(`${engine} detected automated access. Try switching to a different search engine in Settings, or try again later.`);
-          } else {
-            setError('No results found');
-            setErrorDetail('Try rephrasing your search query or using a different search engine.');
-          }
-        }
-
-        // ── Wikipedia Knowledge Panel ──
-        try {
-          const cleanQ = decodeURIComponent(query).trim();
-          let wikiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(cleanQ)}`);
-          let data = await wikiRes.json();
-          if (data.type === 'disambiguation' || data.title === 'Not found.') {
-            const searchRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQ)}&utf8=&format=json&origin=*`);
-            const searchData = await searchRes.json();
-            if (searchData?.query?.search?.length > 0) {
-              wikiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(searchData.query.search[0].title)}`);
-              data = await wikiRes.json();
+            } catch (err) {
+              console.warn('Yahoo fallback also failed:', err instanceof Error ? err.message : String(err));
             }
           }
-          if (data.type !== 'disambiguation' && data.title !== 'Not found.' && data.extract && alive) {
-            setKnowledgePanel(data);
-            const cc = searchCache.get(cacheKey);
-            if (cc) cc.knowledgePanel = data;
-          } else if (alive) {
-            setKnowledgePanel(null);
+
+          // ── Second fallback to Bing if Yahoo failed ──
+          if (allowFallback && parsed.length === 0 && engine !== 'bing' && engine !== 'searxng') {
+            try {
+              const fallbackResult = await fetchAndParse('bing', cleanQuery);
+              if (fallbackResult.results.length > 0) {
+                parsed = fallbackResult.results;
+                finalEngine = 'bing';
+                if (alive) {
+                  setUsedFallback(true);
+                }
+              }
+            } catch { /* all fallbacks exhausted */ }
           }
-        } catch {
-          if (alive) setKnowledgePanel(null);
-        }
-      } catch (err: any) {
-        if (alive) {
-          setError(err.message);
-          setErrorDetail('The local proxy server may not be running. Make sure the Veil Browser backend is active.');
-        }
-      } finally {
-        if (alive) setLoading(false);
-      }
-    })();
 
-    return () => { alive = false; if (progressCb) removeSLMProgressCallback(progressCb); };
-  }, [query, fetchAndParse]);
+          if (!alive) return;
+          setUsedEngine(finalEngine);
 
-  const decoded = decodeURIComponent(query);
+          if (parsed.length > 0) {
+            // Deduplicate by URL
+            const seen = new Set<string>();
+            const deduped = parsed.filter(r => {
+              const key = r.url.replace(/\/$/, '').toLowerCase();
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+
+            setResults(deduped);
+
+
+            // Initialize cache entry
+            const currentCache = { results: deduped, usedEngine: finalEngine, usedFallback: engine !== finalEngine };
+            if (cacheKey) {
+              if (searchCache.size >= 40) {
+                const oldest = searchCache.keys().next().value;
+                if (oldest) searchCache.delete(oldest);
+              }
+              searchCache.set(cacheKey, currentCache);
+            }
+
+            // ── SLM AI Summary ──
+            if (useBrowserStore.getState().settings.slmConsent) {
+              setSlmGenerating(true);
+            (async () => {
+              try {
+                progressCb = (data) => {
+                  if (data.status === 'downloading' && alive) {
+                    setSlmProgress('Downloading Veil Neural Engine...');
+                    setDownloadProgress((data.loaded / data.total) * 100);
+                  } else if (data.status === 'init' && alive) {
+                    setSlmProgress('Initializing AI Engine...');
+                    setDownloadProgress(0);
+                  } else if (data.status === 'ready' && alive) {
+                    setSlmProgress('Summarizing results...');
+                  }
+                };
+                const engine = await getSLMPipeline(progressCb);
+                if (!alive) return;
+                const contextText = deduped.slice(0, 3).map((r) => r.title + ': ' + r.description).join('\n');
+                const messagesArray: { role: 'system' | 'user'; content: string }[] = [
+                  { role: 'system', content: 'You are Veil AI, a highly intelligent browser assistant. Your task is to read the provided search results and synthesize a precise, exceptionally well-reasoned, and accurate summary paragraph that directly answers the user\'s query. Ensure it is factually correct and concise.' },
+                  { role: 'user', content: `Query: ${cleanQuery}\n\nResults:\n${contextText}` }
+                ];
+
+                const chunks = await engine.chat.completions.create({
+                  messages: messagesArray,
+                  temperature: 0.1,
+                  top_p: 0.9,
+                  stream: true,
+                });
+
+                let fullText = "";
+                for await (const chunk of chunks) {
+                  if (!alive) {
+                    engine.interruptGenerate();
+                    break;
+                  }
+                  const text = chunk.choices[0]?.delta?.content || "";
+                  fullText += text;
+                  setSlmSummary(fullText);
+                }
+
+                if (alive) {
+                  const cc = cacheKey && searchCache.get(cacheKey);
+                  if (cc) cc.slmSummary = fullText;
+                }
+              } catch (e) {
+                if (alive) { setSlmProgress(`AI Error: ${e instanceof Error ? e.message : String(e)}`); setSlmGenerating(false); }
+              } finally {
+                if (alive) setSlmGenerating(false);
+              }
+            })();
+            } else {
+              setSlmGenerating(false);
+            }
+          } else {
+            if (primaryError) {
+              setError(primaryError);
+              setErrorDetail('Could not get results from ' + engine + '. Try again or choose a different provider for this search.');
+            } else if (wasCaptcha) {
+              setError(engineNames[engine] + ' needs a human check');
+              setErrorDetail('Open the provider’s page to complete the check, or use another provider just for this search.');
+            } else {
+              setError('No results to display');
+              setErrorDetail('Try different words, or open the results page on ' + engine + '.');
+            }
+          }
+
+          if (!parsed.length) return;
+          setLoading(false);
+          // Wikipedia is fetched directly by the webview, so skip it when Tor is requested.
+          try {
+            if (useBrowserStore.getState().settings.torMode || useBrowserStore.getState().isIncognito || engine === 'searxng') throw new Error('Wikipedia lookup disabled for this search');
+            const cleanQ = decodeQuery(query).trim();
+            let wikiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(cleanQ)}`);
+            let data = await wikiRes.json();
+            if (data.type === 'disambiguation' || data.title === 'Not found.') {
+              const searchRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQ)}&utf8=&format=json&origin=*`);
+              const searchData = await searchRes.json();
+              if (searchData?.query?.search?.length > 0) {
+                wikiRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(searchData.query.search[0].title)}`);
+                data = await wikiRes.json();
+              }
+            }
+            if (data.type !== 'disambiguation' && data.title !== 'Not found.' && data.extract && alive) {
+              setKnowledgePanel(data);
+              const cc = cacheKey && searchCache.get(cacheKey);
+              if (cc) cc.knowledgePanel = data;
+            } else if (alive) {
+              setKnowledgePanel(null);
+            }
+          } catch {
+            if (alive) setKnowledgePanel(null);
+          }
+        } catch (err) {
+          if (alive) {
+            setError(err instanceof Error ? err.message : String(err));
+            setErrorDetail(engine === 'searxng' ? 'Check the instance URL and ensure its JSON search API is enabled.' : 'The local proxy may be unavailable, or the search service may be blocking requests.');
+          }
+        } finally {
+          if (alive) setLoading(false);
+        }
+    }, 0);
+
+    return () => { window.clearTimeout(timer); alive = false; if (progressCb) removeSLMProgressCallback(progressCb); };
+  }, [query, fetchAndParse, retryKey, engine, oneTimeEngine]);
+
+  const decoded = decodeQuery(query);
   const getDomain = (url: string) => { try { return new URL(url).hostname; } catch { return url; } };
 
   const handleRetry = () => {
-    const engine = useBrowserStore.getState().settings.searchEngine;
-    const cleanQuery = decodeURIComponent(query);
-    const cacheKey = `${engine}:${cleanQuery}`;
-    searchCache.delete(cacheKey);
+    const cleanQuery = decodeQuery(query);
+    const cacheKey = getCacheKey(cleanQuery, engine);
+    if (cacheKey) searchCache.delete(cacheKey);
 
     setResults([]);
     setError(null);
     setErrorDetail(null);
     setLoading(true);
     setPage(0);
-    window.location.hash = '#retry-' + Date.now();
-    window.location.hash = '';
+    setMoreStatus('');
+    setRetryKey(value => value + 1);
   };
 
   const handleLoadMore = async () => {
-    if (!usedEngine) return;
+    if (loadingMore || !usedEngine) return;
+    if (visibleCount < results.length) {
+      setVisibleCount(count => count + 30);
+      return;
+    }
     setLoadingMore(true);
+    setMoreStatus('');
     const nextPage = page + 1;
+    const cleanQuery = decodeQuery(query);
+    const key = getCacheKey(cleanQuery, engine);
+    const cached = key && searchCache.get(key);
     try {
-      const cleanQuery = decodeURIComponent(query);
-      const res = await fetchAndParse(usedEngine, cleanQuery, nextPage);
-      
-      if (res.results.length > 0) {
-        setResults(prev => {
-          const newResults = [...prev, ...res.results];
-          const seen = new Set<string>();
-          const deduped = newResults.filter(r => {
-            const key = r.url.replace(/\/$/, '').toLowerCase();
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-          });
-          cachedResults.current = deduped;
-          // update cache
-          const cacheKey = `${usedEngine}:${cleanQuery}`;
-          const cc = searchCache.get(cacheKey);
-          if (cc) cc.results = deduped;
-          return deduped;
-        });
-        setPage(nextPage);
-        setVisibleCount(v => v + 30);
+      const response = await fetchAndParse(usedEngine, cleanQuery, nextPage);
+      const seen = new Set(results.map(result => result.url));
+      const added = response.results.filter(result => {
+        if (seen.has(result.url)) return false;
+        seen.add(result.url);
+        return true;
+      });
+      if (!added.length) {
+        setMoreStatus(response.isCaptcha ? 'The search provider requested verification.' : 'No more results');
+        return;
       }
-    } catch (e) {
-      console.error(e);
+      const combined = [...results, ...added];
+      setResults(combined);
+      if (cached) {
+        cached.results = combined;
+        cached.page = nextPage;
+      }
+      setPage(nextPage);
+      setVisibleCount(count => count + 30);
+    } catch {
+      setMoreStatus('Could not load more results. Try again.');
     } finally {
       setLoadingMore(false);
     }
@@ -663,18 +730,26 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
                       setActiveTab(tab.id); setVisibleCount(30); 
                     } else {
                       // Navigate to native search engines
-                      const q = encodeURIComponent(decodeURIComponent(query));
-                      const engine = useBrowserStore.getState().settings.searchEngine;
-                      const buildTabUrl = (eng: string, tid: string, q: string) => {
-                        // Google, Yahoo, and DuckDuckGo often block proxy requests for their sub-services.
-                        // We route sub-tabs to Bing to ensure they render natively and seamlessly inside Veil.
-                        if (tid === 'Images') return `https://www.bing.com/images/search?q=${q}`;
-                        if (tid === 'Videos') return `https://www.bing.com/videos/search?q=${q}`;
-                        if (tid === 'News') return `https://www.bing.com/news/search?q=${q}`;
-                        if (tid === 'Shopping') return `https://www.bing.com/shop?q=${q}`;
-                        return `https://www.bing.com/search?q=${q}`;
+                      const q = encodeURIComponent(decodeQuery(query));
+                      const endpoints: Record<string, Record<string, string>> = {
+                        google: { Images: 'https://www.google.com/search?tbm=isch&q=', Videos: 'https://www.google.com/search?tbm=vid&q=', News: 'https://www.google.com/search?tbm=nws&q=', Shopping: 'https://www.google.com/search?tbm=shop&q=' },
+                        bing: { Images: 'https://www.bing.com/images/search?q=', Videos: 'https://www.bing.com/videos/search?q=', News: 'https://www.bing.com/news/search?q=', Shopping: 'https://www.bing.com/shop?q=' },
+                        duckduckgo: { Images: 'https://duckduckgo.com/?iax=images&ia=images&q=', Videos: 'https://duckduckgo.com/?iax=videos&ia=videos&q=', News: 'https://duckduckgo.com/?iar=news&ia=news&q=', Shopping: 'https://duckduckgo.com/?ia=shopping&q=' },
+                        brave: { Images: 'https://search.brave.com/images?q=', Videos: 'https://search.brave.com/videos?q=', News: 'https://search.brave.com/news?q=', Shopping: 'https://search.brave.com/search?q=' },
+                        yahoo: { Images: 'https://images.search.yahoo.com/search/images?p=', Videos: 'https://video.search.yahoo.com/search/video?p=', News: 'https://news.search.yahoo.com/search?p=', Shopping: 'https://search.yahoo.com/search?p=' },
                       };
-                      onNavigate(buildTabUrl(engine, tab.id, q));
+                      if (engine === 'searxng') {
+                        try {
+                          const base = new URL(useBrowserStore.getState().settings.searxngUrl);
+                          if (base.protocol !== 'https:') throw new Error();
+                          const target = new URL('search', base.href.endsWith('/') ? base.href : `${base.href}/`);
+                          target.searchParams.set('q', decodeQuery(query));
+                          target.searchParams.set('categories', ({ Images: 'images', Videos: 'videos', News: 'news', Shopping: 'general' } as Record<string, string>)[tab.id]);
+                          onNavigate(target.href);
+                        } catch { useBrowserStore.getState().addToast('Set a valid SearXNG instance in Settings.', 'warning'); }
+                      } else {
+                        onNavigate(`${endpoints[engine]?.[tab.id] || endpoints.bing[tab.id]}${q}`);
+                      }
                     }
                   }}
                   className="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition-colors relative"
@@ -688,32 +763,16 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
               );
             })}
           </div>
-          {captchaEngine && (
-            <div className="flex items-center justify-between p-4 rounded-xl mt-2" style={{ background: 'var(--warning-surface, rgba(245, 158, 11, 0.1))', border: '1px solid var(--warning, #f59e0b)' }}>
-              <div className="flex items-center gap-3">
-                <AlertTriangle size={20} style={{ color: 'var(--warning, #f59e0b)' }} />
-                <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                  <strong>{captchaEngine}</strong> requested a CAPTCHA. We've temporarily switched your search to {useBrowserStore.getState().settings.searchEngine}.
-                </span>
-              </div>
-              <button 
-                onClick={() => onNavigate(buildSearchUrl(captchaEngine, decodeURIComponent(query)))}
-                className="px-4 py-2 rounded-lg text-sm font-bold shadow-md transition-transform active:scale-95 whitespace-nowrap"
-                style={{ background: 'var(--warning, #f59e0b)', color: 'white' }}
-              >
-                Solve CAPTCHA
-              </button>
-            </div>
-          )}
         </div>
 
         <div className="flex gap-8 items-start">
           {/* Main Results */}
           <div className="flex-1 flex flex-col gap-4 min-w-0">
+            {oneTimeEngine && <p className="text-sm text-[var(--text-secondary)]">Using {oneTimeEngine} for this search. Your default is still {preferred}.</p>}
             {loading && (
               <div className="flex flex-col gap-4 animate-fade-in">
                 <div className="flex items-center gap-2 text-sm font-medium" style={{ color: 'var(--text-tertiary)' }}>
-                  <Loader2 size={16} className="animate-spin" /> Searching securely...
+                  <Loader2 size={16} className="animate-spin" /> Searching…
                 </div>
                 {[1, 2, 3, 4, 5].map((i) => (
                   <div key={i} className="p-4 rounded-xl" style={{ background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
@@ -735,6 +794,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
                 {errorDetail && (
                   <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>{errorDetail}</p>
                 )}
+                <div className="flex flex-wrap justify-center gap-2">
                 <button
                   onClick={handleRetry}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all"
@@ -742,6 +802,15 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
                 >
                   <RefreshCw size={14} /> Try Again
                 </button>
+                {engine !== 'searxng' && (
+                  <button type="button" className="glass-btn rounded-full px-4 py-2 text-sm"
+                    onClick={() => onNavigate(buildSearchUrl(engine, decoded))}>{verification ? 'Open human check' : 'Open ' + engineNames[engine] + ' results'}</button>
+                )}
+                <button type="button" className="glass-btn-accent rounded-full px-4 py-2 text-sm"
+                  onClick={() => setOneTimeEngine(engine === 'bing' ? 'duckduckgo' : 'bing')}>
+                  {engine === 'bing' ? 'Try DuckDuckGo once' : 'Try Bing once'}
+                </button>
+                </div>
               </div>
             )}
 
@@ -777,6 +846,14 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
                     return (
                       <div
                         key={`${r.url}-${i}`}
+                        role="link" tabIndex={0}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            if (event.ctrlKey || event.metaKey) useBrowserStore.getState().addTab(r.url);
+                            else onNavigate(r.url);
+                          }
+                        }}
                         className="group flex flex-col p-4 rounded-xl cursor-pointer transition-all duration-200"
                         style={{ background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}
                         onClick={(e) => {
@@ -795,7 +872,7 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
                         onMouseLeave={e => { e.currentTarget.style.background = 'var(--glass-bg)'; e.currentTarget.style.borderColor = 'var(--glass-border)'; }}
                       >
                       <div className="flex items-center gap-2 mb-2">
-                        <img src={`https://icons.duckduckgo.com/ip3/${domain}.ico`} className="w-4 h-4 rounded-sm" alt="" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
+                        <SiteIcon url={r.url} size={16} />
                         <span className="text-xs font-medium truncate" style={{ color: 'var(--text-tertiary)' }}>{domain}</span>
                       </div>
                       <h3 className="text-base font-semibold mb-1.5 group-hover:underline decoration-2 underline-offset-2" style={{ color: 'var(--accent)', textDecorationColor: 'var(--accent-glow)' }}>
@@ -812,10 +889,11 @@ export default function SearchResults({ query, onNavigate }: { query: string; on
             })()}
 
             {!loading && !error && activeTab === 'All' && results.length > 0 && (
-              <div className="flex justify-center mt-4 pb-8">
+              <div className="flex flex-col items-center gap-3 mt-4 pb-8">
+                {moreStatus && <p role="status" className="text-sm text-[var(--text-secondary)]">{moreStatus}</p>}
                 <button
                   onClick={handleLoadMore}
-                  disabled={loadingMore}
+                  disabled={loadingMore || moreStatus === 'No more results'}
                   className="px-6 py-2.5 rounded-full text-sm font-semibold transition-all duration-200 disabled:opacity-50 flex items-center gap-2"
                   style={{ background: 'var(--glass-bg-active)', color: 'var(--text-primary)', border: '1px solid var(--glass-border)' }}
                   onMouseEnter={e => { if (!loadingMore) e.currentTarget.style.background = 'var(--glass-bg-hover)'; }}

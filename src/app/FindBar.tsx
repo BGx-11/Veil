@@ -3,60 +3,29 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, ChevronUp, ChevronDown, CaseSensitive, Search } from 'lucide-react';
 
-interface FindBarProps { isOpen: boolean; onClose: () => void; webviewRef: any; }
+interface FindBarProps { isOpen: boolean; onClose: () => void; webviewRef: React.RefObject<Record<string, HTMLIFrameElement>>; tabId: string; }
 
-export default function FindBar({ isOpen, onClose, webviewRef }: FindBarProps) {
+export default function FindBar({ isOpen, onClose, webviewRef, tabId }: FindBarProps) {
   const [query, setQuery] = useState('');
   const [matchInfo, setMatchInfo] = useState<{ activeMatchOrdinal: number; matches: number } | null>(null);
   const [caseSensitive, setCaseSensitive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (isOpen && inputRef.current) { inputRef.current.focus(); inputRef.current.select(); }
-    if (!isOpen) {
-      setQuery(''); setMatchInfo(null);
-      try {
-        const iframe = webviewRef?.current as HTMLIFrameElement | undefined;
-        const win = iframe?.contentWindow;
-        if (win) win.getSelection()?.removeAllRanges();
-      } catch (_e) {}
-    }
-  }, [isOpen]);
 
-  const doFind = (text: string, forward = true) => {
-    if (!webviewRef?.current || !text) {
-      setMatchInfo(null);
-      try {
-        const iframe = webviewRef?.current as HTMLIFrameElement | undefined;
-        const win = iframe?.contentWindow;
-        if (win) win.getSelection()?.removeAllRanges();
-      } catch (_e) {}
-      return;
-    }
-    try {
-      const iframe = webviewRef.current as HTMLIFrameElement;
-      const win = iframe.contentWindow;
-      if (win) {
-        // Native find just highlights and scrolls
-        const found = (win as any).find(text, caseSensitive, !forward, true, false, false, false);
-        
-        // Count total matches approximately
-        let totalMatches = 0;
-        if (win.document && win.document.body) {
-          const bodyText = win.document.body.innerText;
-          if (bodyText) {
-            const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const regex = new RegExp(escaped, caseSensitive ? 'g' : 'gi');
-            const matches = bodyText.match(regex);
-            totalMatches = matches ? matches.length : 0;
-          }
-        }
-        
-        setMatchInfo(found ? { activeMatchOrdinal: 1, matches: totalMatches || 1 } : { activeMatchOrdinal: 0, matches: 0 });
-      }
-    } catch (_e) {
-      setMatchInfo({ activeMatchOrdinal: 0, matches: 0 });
-    }
+  useEffect(() => {
+    const frame = webviewRef.current[tabId];
+    if (isOpen && inputRef.current) { inputRef.current.focus(); inputRef.current.select(); }
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frame?.contentWindow || event.data?.type !== 'veil-find-result') return;
+      setMatchInfo(event.data.found ? { activeMatchOrdinal: 1, matches: 1 } : { activeMatchOrdinal: 0, matches: 0 });
+    };
+    window.addEventListener('message', onMessage);
+    return () => { window.removeEventListener('message', onMessage); frame?.contentWindow?.postMessage({ type: 'veil-find', query: '' }, '*'); };
+  }, [isOpen, webviewRef, tabId]);
+
+  const doFind = (text: string, forward = true, matchCase = caseSensitive) => {
+    if (!text) setMatchInfo(null);
+    webviewRef.current[tabId]?.contentWindow?.postMessage({ type: 'veil-find', query: text, backwards: !forward, caseSensitive: matchCase }, '*');
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => { const val = e.target.value; setQuery(val); doFind(val, true); };
@@ -66,7 +35,7 @@ export default function FindBar({ isOpen, onClose, webviewRef }: FindBarProps) {
   };
   const toggleCase = () => {
     const next = !caseSensitive; setCaseSensitive(next);
-    if (query) setTimeout(() => doFind(query, true), 50);
+    if (query) doFind(query, true, next);
   };
 
   if (!isOpen) return null;
@@ -93,7 +62,7 @@ export default function FindBar({ isOpen, onClose, webviewRef }: FindBarProps) {
           />
           {query && matchInfo && (
             <span className="text-xs whitespace-nowrap" style={{ color: matchInfo.matches === 0 ? 'var(--danger)' : 'var(--text-tertiary)' }}>
-              {matchInfo.matches > 0 ? `${matchInfo.activeMatchOrdinal} / ${matchInfo.matches}` : '0 / 0'}
+              {matchInfo.matches > 0 ? 'Found' : 'No matches'}
             </span>
           )}
         </div>

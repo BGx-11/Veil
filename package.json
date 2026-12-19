@@ -5,11 +5,13 @@
   "author": "Veil Browser Community",
   "private": true,
   "scripts": {
-    "dev": "tauri dev",
-    "build": "next build",
-    "tauri:build": "cross-env CI=false tauri build",
-    "dev:next": "next dev",
-    "lint": "eslint"
+    "dev": "node ./node_modules/@tauri-apps/cli/tauri.js dev",
+    "build": "node ./node_modules/next/dist/bin/next build",
+    "tauri:build": "node ./scripts/tauri-build.cjs",
+    "dev:next": "node ./node_modules/next/dist/bin/next dev",
+    "lint": "node ./node_modules/eslint/bin/eslint.js src",
+    "test:ui": "node scripts/ui-check.cjs",
+    "test": "node --test tests-reader.mjs tests-vault.mjs tests-favicon.mjs tests-settings.mjs tests-workspaces.mjs tests-address.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
@@ -24,6 +26,7 @@
     "date-fns": "^4.4.0",
     "dexie": "^4.4.3",
     "dexie-react-hooks": "^4.4.0",
+    "dompurify": "^3.5.1",
     "framer-motion": "^12.40.0",
     "highlight.js": "^11.11.1",
     "html2canvas": "^1.4.1",
@@ -55,8 +58,11 @@
     "cross-env": "^10.1.0",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^29.1.1",
     "lucide-react": "^1.21.0",
     "next": "16.2.6",
+    "playwright-core": "^1.66.0",
     "postcss": "^8.5.15",
     "react": "19.2.4",
     "react-dom": "19.2.4",

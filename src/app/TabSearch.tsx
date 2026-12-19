@@ -2,39 +2,39 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, Globe, Pin, Volume2, VolumeX, Plus, Settings as SettingsIcon, Shield, Clock, Download, Sidebar, TerminalSquare } from 'lucide-react';
+import { Search, Pin, Volume2, VolumeX, Plus, Settings as SettingsIcon, Shield, Clock, Download, Sidebar, TerminalSquare } from 'lucide-react';
+import { openPrivateWindow } from '@/lib/privateSession';
+import { parseNavigationInput } from '@/lib/urlParser';
+import { isTauri } from '@tauri-apps/api/core';
+import SiteIcon from '@/app/browser/components/SiteIcon';
 import { useBrowserStore, type Tab, isInternal, getInternalTitle } from '@/lib/store';
 
 type Command = {
   id: string;
   title: string;
   subtitle: string;
-  icon: any;
+  icon: typeof Search;
   action: () => void;
 };
 
 export default function TabSearch() {
-  const { tabs, activeId, setActiveId, tabSearchOpen, setTabSearchOpen, tabGroups, addTab, setIsIncognito, sidebarOpen, setSidebarOpen } = useBrowserStore();
+  const { tabs, activeId, setActiveId, tabSearchOpen, setTabSearchOpen, tabGroups, addTab, sidebarOpen, setSidebarOpen } = useBrowserStore();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (tabSearchOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
-    }
-  }, [tabSearchOpen]);
+    inputRef.current?.focus();
+  }, []);
 
   const commands: Command[] = useMemo(() => [
     { id: 'cmd-new', title: 'New Tab', subtitle: 'Open a new blank tab', icon: Plus, action: () => addTab() },
-    { id: 'cmd-new-incognito', title: 'New Incognito Tab', subtitle: 'Open a private browsing tab', icon: Shield, action: () => { setIsIncognito(true); addTab(); } },
+    { id: 'cmd-new-incognito', title: 'New Private Window', subtitle: 'Ctrl+Shift+N', icon: Shield, action: openPrivateWindow },
     { id: 'cmd-settings', title: 'Settings', subtitle: 'Open browser preferences', icon: SettingsIcon, action: () => addTab('veil://settings') },
     { id: 'cmd-history', title: 'History', subtitle: 'View browsing history', icon: Clock, action: () => addTab('veil://history') },
     { id: 'cmd-downloads', title: 'Downloads', subtitle: 'View downloaded files', icon: Download, action: () => addTab('veil://downloads') },
     { id: 'cmd-sidebar', title: 'Toggle Sidebar', subtitle: 'Show or hide the sidebar', icon: Sidebar, action: () => setSidebarOpen(!sidebarOpen) }
-  ], [addTab, setIsIncognito, sidebarOpen, setSidebarOpen]);
+  ], [addTab, sidebarOpen, setSidebarOpen]);
 
   const filteredItems = useMemo(() => {
     const q = query.toLowerCase().trim();
@@ -59,16 +59,17 @@ export default function TabSearch() {
         title: `Search for "${query}"`,
         subtitle: 'Search the web',
         icon: Search,
-        action: () => addTab(`search://${encodeURIComponent(query)}`)
+        action: () => {
+          const url = parseNavigationInput(query, useBrowserStore.getState().settings);
+          if (!url) return;
+          if (!isTauri() && !isInternal(url)) window.location.assign(url);
+          else addTab(url);
+        }
       }
     }] : [];
 
     return [...matchedTabs, ...matchedCommands, ...webSearchCommand];
-  }, [tabs, commands, query]);
-
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [filteredItems.length]);
+  }, [tabs, commands, query, addTab]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -142,7 +143,7 @@ export default function TabSearch() {
               ref={inputRef}
               type="text"
               value={query}
-              onChange={e => setQuery(e.target.value)}
+              onChange={e => { setQuery(e.target.value); setSelectedIndex(0); }}
               onKeyDown={handleKeyDown}
               placeholder="Search tabs, commands, or the web..."
               className="flex-1 bg-transparent border-none outline-none text-base font-medium"
@@ -164,7 +165,7 @@ export default function TabSearch() {
           >
             {filteredItems.length === 0 ? (
               <div className="p-6 text-center text-sm" style={{ color: 'var(--text-tertiary)' }}>
-                No matches found for "{query}"
+                No matches found for “{query}”
               </div>
             ) : (
               filteredItems.map((wrapper, index) => {
@@ -186,11 +187,7 @@ export default function TabSearch() {
                       onMouseEnter={() => setSelectedIndex(index)}
                     >
                       <div className="w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0" style={{ background: 'var(--glass-bg-active)' }}>
-                        {tab.favicon ? (
-                          <img src={tab.favicon} className="w-4 h-4 rounded-sm" alt="" onError={e => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                        ) : (
-                          <Globe size={14} style={{ color: 'var(--text-tertiary)' }} />
-                        )}
+                        <SiteIcon url={tab.url} iconUrl={tab.favicon} size={14} />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">

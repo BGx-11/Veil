@@ -1,5 +1,5 @@
+import { toast } from 'sonner';
 import { create } from 'zustand';
-import { invoke } from '@tauri-apps/api/core';
 
 export interface Tab {
   id: string;
@@ -18,6 +18,8 @@ export interface Tab {
   favicon?: string;
   pinned?: boolean;
   loadProgress?: number;
+  reloadKey?: number;
+  searchCheck?: boolean;
   readerMode?: boolean;
   zoomLevel?: number; // percentage, default 100
   groupId?: string;
@@ -39,18 +41,6 @@ export interface TabGroup {
   collapsed?: boolean;
 }
 
-export interface HistoryEntry {
-  url: string;
-  title: string;
-  timestamp: number;
-}
-
-export interface Toast {
-  id: string;
-  message: string;
-  type: 'success' | 'info' | 'warning';
-}
-
 export interface DownloadItem {
   id: string;
   filename: string;
@@ -58,7 +48,7 @@ export interface DownloadItem {
   totalBytes: number;
   receivedBytes: number;
   state: 'progressing' | 'completed' | 'cancelled' | 'interrupted';
-  savePath: string;
+  updatedAt?: number;
   startTime?: number;
   isPaused?: boolean;
 }
@@ -102,7 +92,10 @@ export interface BrowserSettings {
   torWarningDismissed?: boolean;
   bookmarks: {url: string, title: string, category?: string}[];
   blocklist: string[];
-  searchEngine: 'duckduckgo' | 'google' | 'bing' | 'brave' | 'yahoo';
+  searchEngine: 'duckduckgo' | 'google' | 'bing' | 'brave' | 'yahoo' | 'searxng';
+  searxngUrl: string;
+  searchFallback: boolean;
+  compactSearch: boolean;
   sidebarApps: ShortcutItem[];
   newTabShortcuts: ShortcutItem[];
   notes: Note[];
@@ -134,14 +127,24 @@ export function unwrapProxyUrl(url: string): string {
 export function getInternalTitle(url: string): string {
   if (url === 'veil://settings') return 'Settings';
   if (url === 'veil://downloads') return 'Downloads';
-  if (url === 'veil://notes') return 'Secure Notes';
+  if (url === 'veil://notes') return 'Notes';
   if (url === 'veil://passwords') return 'Password Manager';
   if (url === 'veil://inspector') return 'Site Inspector';
   if (url === 'veil://history') return 'History';
   if (url === 'veil://bookmarks') return 'Bookmarks';
   if (url === NEWTAB) return 'New Tab';
-  if (url.startsWith('search://')) return 'Search: ' + decodeURIComponent(url.replace('search://', ''));
+  if (url.startsWith('search://')) {
+    try { return 'Search: ' + decodeURIComponent(url.slice(9)); }
+    catch { return 'Search: ' + url.slice(9); }
+  }
   return url;
+}
+
+function blankTab(workspaceId: string, zoomLevel: number): Tab {
+  return {
+    id: crypto.randomUUID(), workspaceId, zoomLevel, title: 'New Tab',
+    url: NEWTAB, history: [NEWTAB], historyIndex: 0, loading: false,
+  };
 }
 
 interface BrowserStore {
@@ -157,7 +160,6 @@ interface BrowserStore {
   fullscreen: boolean;
   tabGroups: TabGroup[];
   settings: BrowserSettings;
-  toasts: Toast[];
   torLogs: string[];
   downloads: DownloadItem[];
   workspaces: Workspace[];
@@ -187,8 +189,6 @@ interface BrowserStore {
   setActiveWebPanelUrl: (url: string | null) => void;
   updateSettings: (updates: Partial<BrowserSettings>) => void;
   addToast: (message: string, type?: 'success' | 'info' | 'warning') => void;
-  removeToast: (id: string) => void;
-  addHistoryEntry: (entry: HistoryEntry) => void;
   addTorLog: (log: string) => void;
 
   // Zoom
@@ -203,7 +203,7 @@ interface BrowserStore {
   moveTabToGroup: (tabId: string, groupId: string | undefined) => void;
 
   // Downloads
-  addOrUpdateDownload: (dl: DownloadItem) => void;
+  addOrUpdateDownload: (dl: DownloadItem | (Pick<DownloadItem, "id"> & Partial<DownloadItem>)) => void;
   removeDownload: (id: string) => void;
   clearCompletedDownloads: () => void;
 }
@@ -236,7 +236,10 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
     torWarningDismissed: false,
     bookmarks: [],
     blocklist: [],
-    searchEngine: 'yahoo',
+    searchEngine: 'duckduckgo',
+    compactSearch: false,
+    searxngUrl: '',
+    searchFallback: false,
     defaultZoom: 100,
     hasCompletedSetup: false,
     useVerticalTabs: true,
@@ -253,7 +256,6 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
     notes: [],
     passwords: []
   },
-  toasts: [],
   torLogs: [],
   downloads: [],
   workspaces: [
@@ -271,9 +273,13 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
   })),
 
   setActiveId: (id) => set((state) => {
-    if (state.splitTabId === id) {
-      return { activeId: id, splitTabId: state.activeId };
+    const tab = state.tabs.find(item => item.id === id);
+    if (!tab) return state;
+    const workspace = tab.workspaceId ?? 'default';
+    if (workspace !== state.activeWorkspaceId) {
+      return { activeWorkspaceId: workspace, activeId: id, splitTabId: null, findBarOpen: false };
     }
+    if (state.splitTabId === id) return { activeId: id, splitTabId: state.activeId };
     return { activeId: id };
   }),
 
@@ -289,25 +295,21 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
     }));
   },
 
-  closeTab: (id) => {
-    set((state) => {
-      if (state.tabs.length <= 1) return state; // Don't close last tab
-      const closedTab = state.tabs.find(t => t.id === id);
-      const recentlyClosed = closedTab 
-        ? [closedTab, ...state.recentlyClosed].slice(0, 10) 
-        : state.recentlyClosed;
-      
-      const rest = state.tabs.filter((t) => t.id !== id);
-      const newActiveId = state.activeId === id ? rest[rest.length - 1].id : state.activeId;
-      let newSplitTabId = state.splitTabId === id ? null : state.splitTabId;
-      
-      if (newActiveId === newSplitTabId) {
-        newSplitTabId = null;
-      }
-      
-      return { tabs: rest, recentlyClosed, activeId: newActiveId, splitTabId: newSplitTabId };
-    });
-  },
+  closeTab: (id) => set(state => {
+    const closed = state.tabs.find(tab => tab.id === id);
+    if (!closed) return state;
+    const tabs = state.tabs.filter(tab => tab.id !== id);
+    let activeId = state.activeId;
+    if (activeId === id) {
+      const next = tabs.find(tab => tab.id === state.splitTabId)
+        ?? tabs.filter(tab => (tab.workspaceId ?? 'default') === state.activeWorkspaceId).at(-1)
+        ?? blankTab(state.activeWorkspaceId, state.settings.defaultZoom);
+      if (!tabs.includes(next)) tabs.push(next);
+      activeId = next.id;
+    }
+    const splitTabId = [id, activeId].includes(state.splitTabId ?? '') ? null : state.splitTabId;
+    return { tabs, activeId, splitTabId, recentlyClosed: [closed, ...state.recentlyClosed].slice(0, 10) };
+  }),
 
   updateTab: (id, updates) => {
     set((state) => ({
@@ -316,19 +318,15 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
   },
 
   reopenClosedTab: () => {
-    set((state) => {
-      if (state.recentlyClosed.length === 0) return state;
-      const tab = state.recentlyClosed[0];
-      const recentlyClosed = state.recentlyClosed.slice(1);
-      const newId = Math.random().toString(36).slice(2, 11);
-      const restoredTab: Tab = { ...tab, id: newId, loading: false, error: undefined };
-      
-      return {
-        tabs: [...state.tabs, restoredTab],
-        activeId: newId,
-        recentlyClosed
-      };
-    });
+    const { activeWorkspaceId, recentlyClosed } = get();
+    const tab = recentlyClosed.find(item => (item.workspaceId ?? 'default') === activeWorkspaceId);
+    if (!tab) return get().addToast('No closed tabs in this workspace', 'info');
+    const restored = { ...tab, id: crypto.randomUUID(), loading: false, error: undefined };
+    set(state => ({
+      tabs: [...state.tabs, restored],
+      activeId: restored.id,
+      recentlyClosed: recentlyClosed.filter(item => item !== tab),
+    }));
     get().addToast('Tab restored', 'info');
   },
 
@@ -340,13 +338,25 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
   setTabSearchOpen: (open) => set({ tabSearchOpen: open }),
   setFullscreen: (fs) => set({ fullscreen: fs }),
   setWorkspaces: (ws) => set({ workspaces: ws }),
-  setActiveWorkspaceId: (id) => set({ activeWorkspaceId: id }),
+  setActiveWorkspaceId: (id) => set(state => {
+    if (id === state.activeWorkspaceId || !state.workspaces.some(workspace => workspace.id === id)) return state;
+    const existing = state.tabs.find(tab => (tab.workspaceId ?? 'default') === id);
+    const tab = existing ?? blankTab(id, state.settings.defaultZoom);
+    return {
+      activeWorkspaceId: id, activeId: tab.id, splitTabId: null, findBarOpen: false,
+      activeWebPanelUrl: null, tabs: existing ? state.tabs : [...state.tabs, tab],
+    };
+  }),
   addWorkspace: (ws) => set((state) => ({ workspaces: [...state.workspaces, ws] })),
-  removeWorkspace: (id) => set((state) => ({
-    workspaces: state.workspaces.filter(w => w.id !== id),
-    tabs: state.tabs.filter(t => t.workspaceId !== id), // Also close all tabs in this workspace
-    activeWorkspaceId: state.activeWorkspaceId === id ? 'default' : state.activeWorkspaceId
-  })),
+  removeWorkspace: (id) => {
+    if (id === 'default') return;
+    if (get().activeWorkspaceId === id) get().setActiveWorkspaceId('default');
+    set(state => ({
+      workspaces: state.workspaces.filter(workspace => workspace.id !== id),
+      tabs: state.tabs.filter(tab => tab.workspaceId !== id),
+      recentlyClosed: state.recentlyClosed.filter(tab => tab.workspaceId !== id),
+    }));
+  },
   setActiveWebPanelUrl: (url) => set({ activeWebPanelUrl: url }),
   
   updateSettings: (updates) => set((state) => {
@@ -361,24 +371,7 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
   }),
 
   addToast: (message, type = 'info') => {
-    const id = Math.random().toString(36).slice(2);
-    set((state) => ({ toasts: [...state.toasts, { id, message, type }] }));
-    setTimeout(() => {
-      get().removeToast(id);
-    }, 3000);
-  },
-
-  removeToast: (id) => {
-    set((state) => ({
-      toasts: state.toasts.filter((t) => t.id !== id)
-    }));
-  },
-
-  addHistoryEntry: (entry) => {
-    const currentWorkspace = get().workspaces.find(w => w.id === get().activeWorkspaceId);
-    if (!get().isIncognito && !currentWorkspace?.ephemeral) {
-      invoke('add_history', { url: entry.url, title: entry.title, favicon: null }).catch(console.error);
-    }
+    toast[type](message);
   },
 
   addTorLog: (log) => {
@@ -434,7 +427,9 @@ export const useBrowserStore = create<BrowserStore>((set, get) => ({
       if (existing) {
         return { downloads: state.downloads.map(d => d.id === dl.id ? { ...d, ...dl } : d) };
       }
-      return { downloads: [dl, ...state.downloads] };
+      if (!dl.filename || !dl.url || !dl.state || dl.receivedBytes === undefined || dl.totalBytes === undefined) return state;
+      const item: DownloadItem = { ...dl, filename: dl.filename, url: dl.url, state: dl.state, totalBytes: dl.totalBytes, receivedBytes: dl.receivedBytes };
+      return { downloads: [item, ...state.downloads] };
     });
   },
 

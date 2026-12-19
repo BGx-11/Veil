@@ -1,6 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
+import { sanitizeReaderHtml } from '@/lib/sanitizeReader';
+import { useBrowserStore } from '@/lib/store';
+import { privateProxyQuery } from '@/lib/privateSession';
 import { BookOpen, X, Type, Minus, Plus, Loader2, Play, Square } from 'lucide-react';
 
 import { unwrapProxyUrl } from '@/lib/store';
@@ -9,13 +12,12 @@ interface ReaderModeProps { isOpen: boolean; onClose: () => void; url: string; }
 
 export default function ReaderMode({ isOpen, onClose, url }: ReaderModeProps) {
   const [content, setContent] = useState<{ title: string; content: string; siteName: string; readingTime?: number; wordCount?: number } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [fontSize, setFontSize] = useState(18);
   const [fontFamily, setFontFamily] = useState<'serif' | 'sans-serif'>('serif');
   const [readerTheme, setReaderTheme] = useState<'dark' | 'light' | 'sepia'>('dark');
   const [scrollProgress, setScrollProgress] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const contentRef = useRef<HTMLDivElement>(null);
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const target = e.currentTarget;
@@ -41,27 +43,28 @@ export default function ReaderMode({ isOpen, onClose, url }: ReaderModeProps) {
     }
   };
 
-  // Cleanup TTS on unmount or close
-  useEffect(() => {
-    if (!isOpen && isPlaying) {
-      window.speechSynthesis.cancel();
-      setIsPlaying(false);
-    }
-  }, [isOpen, isPlaying]);
-
   useEffect(() => {
     if (!isOpen) return;
-    const realUrl = unwrapProxyUrl(url);
-    if (!realUrl) {
-      setContent({ title: 'Error', content: '<p>Could not determine the original URL for Reader Mode.</p>', siteName: '' });
-      return;
+    const controller = new AbortController();
+    async function readArticle() {
+      try {
+        const realUrl = unwrapProxyUrl(url);
+        if (!realUrl) throw Error();
+        const response = await fetch(`http://127.0.0.1:8181/readability?url=${encodeURIComponent(realUrl)}${privateProxyQuery(useBrowserStore.getState().isIncognito)}`, { signal: controller.signal });
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) setContent(data);
+      } catch {
+        if (!controller.signal.aborted) setContent({ title: 'Reader unavailable', content: '<p>Try opening the original page.</p>', siteName: '' });
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
-
-    setLoading(true);
-    fetch(`http://127.0.0.1:8181/readability?url=${encodeURIComponent(realUrl)}`)
-      .then(res => res.json())
-      .then(data => { setContent(data); setLoading(false); })
-      .catch(err => { setContent({ title: 'Error', content: '<p>Failed to parse article using Veil Backend.</p>', siteName: '' }); setLoading(false); });
+    void readArticle();
+    return () => {
+      controller.abort();
+      window.speechSynthesis?.cancel();
+    };
   }, [isOpen, url]);
 
   if (!isOpen) return null;
@@ -171,7 +174,7 @@ export default function ReaderMode({ isOpen, onClose, url }: ReaderModeProps) {
               <div
                 className="markdown-body"
                 style={{ fontSize: `${fontSize}px`, color: t.text, lineHeight: 1.6 }}
-                dangerouslySetInnerHTML={{ __html: content.content }}
+                dangerouslySetInnerHTML={{ __html: sanitizeReaderHtml(content.content) }}
               />
             </article>
           ) : null}

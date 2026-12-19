@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Globe, X, Pin, Video, Mic, Volume2, VolumeX, Copy, Columns2, FolderPlus, Palette } from 'lucide-react';
+import { Plus, X, Pin, Video, Mic, Volume2, VolumeX, Copy, Columns2, Palette } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
-import { useBrowserStore, type Tab, type TabGroup } from '@/lib/store';
+import { useBrowserStore } from '@/lib/store';
+import SiteIcon from './SiteIcon';
 
 const GROUP_COLORS = [
   { name: 'Red', value: 'red', bg: 'rgba(239,68,68,0.15)', text: '#ef4444', border: 'rgba(239,68,68,0.3)' },
@@ -33,30 +34,23 @@ function ContextMenuItem({ onClick, danger, children }: { onClick: () => void; d
 
 export default function TabBar() {
   const {
-    tabs, activeId, setActiveId, addTab, closeTab, updateTab, setTabs, splitTabId,
-    tabGroups, addTabGroup, moveTabToGroup, removeTabGroup, toggleGroupCollapse, addToast
+    tabs, activeWorkspaceId, activeId, setActiveId, addTab, closeTab, updateTab, setTabs, splitTabId,
+    tabGroups, addTabGroup, moveTabToGroup, addToast
   } = useBrowserStore();
 
   const [contextMenuTabId, setContextMenuTabId] = useState<string | null>(null);
   const [contextMenuPos, setContextMenuPos] = useState({ x: 0, y: 0 });
-  const [hoveredTabId, setHoveredTabId] = useState<string | null>(null);
-  const [os, setOs] = useState<string>('windows');
   const [showGroupMenu, setShowGroupMenu] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupColor, setNewGroupColor] = useState('blue');
-  
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    if (userAgent.includes('mac')) setOs('macos');
-    else setOs('windows');
-  }, []);
+  const scrollContainerRef = useRef<HTMLElement>(null);
 
-  const isMac = os === 'macos' || os === 'darwin';
+  const isMac = navigator.userAgent.toLowerCase().includes('mac');
 
-  const pinnedTabs = tabs.filter(t => t.pinned && t.id !== splitTabId);
-  const regularTabs = tabs.filter(t => !t.pinned && t.id !== splitTabId);
+  const localTabs = tabs.filter(tab => (tab.workspaceId ?? 'default') === activeWorkspaceId);
+  const pinnedTabs = localTabs.filter(t => t.pinned && t.id !== splitTabId);
+  const regularTabs = localTabs.filter(t => !t.pinned && t.id !== splitTabId);
   const sortedTabs = [...pinnedTabs, ...regularTabs];
 
   const onDragEnd = (result: DropResult) => {
@@ -70,9 +64,9 @@ export default function TabBar() {
     // Re-insert the split tab (if any) that was filtered out of sortedTabs
     const splitTab = splitTabId ? tabs.find(t => t.id === splitTabId) : null;
     if (splitTab && !newSorted.find(t => t.id === splitTab.id)) {
-      setTabs([...newSorted, splitTab]);
+      setTabs([...tabs.filter(t => !localTabs.includes(t)), ...newSorted, splitTab]);
     } else {
-      setTabs(newSorted);
+      setTabs([...tabs.filter(t => !localTabs.includes(t)), ...newSorted]);
     }
   };
 
@@ -105,12 +99,13 @@ export default function TabBar() {
     const tab = tabs.find(t => t.id === tabId);
     if (!tab) return;
     updateTab(tabId, { muted: !tab.muted });
-    addToast(tab.muted ? 'Site unmuted' : 'Site muted', 'info');
+    addToast(tab.muted ? 'Tab media unmuted' : 'Tab media muted', 'info');
     closeContextMenu();
   };
 
   const closeOtherTabs = (tabId: string) => {
-    const toKeep = tabs.filter(t => t.id === tabId || t.pinned);
+    const toKeep = tabs.filter(t => t.id === tabId || t.pinned || !localTabs.includes(t));
+    if (splitTabId && !toKeep.some(tab => tab.id === splitTabId)) useBrowserStore.getState().setSplitTabId(null);
     setTabs(toKeep);
     if (!toKeep.find(t => t.id === activeId)) setActiveId(tabId);
     closeContextMenu();
@@ -143,13 +138,13 @@ export default function TabBar() {
   return (
     <>
       <div
-        className="flex items-end h-[44px] flex-shrink-0 z-20 bg-gradient-to-r from-indigo-500/10 via-purple-500/10 to-pink-500/10 backdrop-blur-md border-b border-indigo-200/40 overflow-hidden w-full select-none transition-colors rounded-t-xl"
+        className="flex items-end h-[44px] flex-shrink-0 z-20 bg-[var(--bg-base)] border-b border-[var(--border-color)] overflow-hidden w-full select-none transition-colors rounded-t-xl"
         data-tauri-drag-region
       >
         {isMac && <div className="w-[80px] h-full flex-shrink-0" data-tauri-drag-region />}
         {/* ── Tab List ── */}
-        <div 
-          className="flex-1 overflow-x-auto overflow-y-hidden flex items-end h-full scrollbar-hide tab-fade-mask pl-3 pr-2 pt-1.5" 
+        <div
+          className="flex-1 overflow-x-auto overflow-y-hidden flex items-end h-full scrollbar-hide tab-fade-mask pl-3 pr-2 pt-1.5"
           data-tauri-drag-region
           onWheel={handleWheel}
         >
@@ -161,14 +156,12 @@ export default function TabBar() {
                   {...provided.droppableProps}
                   ref={(el) => {
                     provided.innerRef(el);
-                    // @ts-ignore
-                    scrollContainerRef.current = el?.parentElement;
+                    scrollContainerRef.current = el?.parentElement ?? null;
                   }}
                 >
                   {sortedTabs.map((tab, index) => {
                     const isActive = activeId === tab.id;
-                    const isHovered = hoveredTabId === tab.id;
-                    
+
                     return (
                       <Draggable key={tab.id} draggableId={tab.id} index={index}>
                         {(provided) => (
@@ -177,8 +170,8 @@ export default function TabBar() {
                             {...provided.draggableProps}
                             {...provided.dragHandleProps}
                             className={`group relative flex items-center gap-2 cursor-pointer text-[13px] font-medium transition-all duration-300 h-[36px] rounded-t-xl
-                              ${isActive 
-                                ? `bg-[var(--bg-element)] border border-[var(--border-color)] border-b-0 shadow-[0_-4px_16px_rgba(0,0,0,0.15)] text-[var(--text-primary)] min-w-[140px] ${splitTabId ? 'max-w-[360px]' : 'max-w-[260px]'} flex-shrink-0 z-10 font-semibold` 
+                              ${isActive
+                                ? `bg-[var(--bg-element)] border border-[var(--border-color)] border-b-0 text-[var(--text-primary)] min-w-[140px] ${splitTabId ? 'max-w-[360px]' : 'max-w-[260px]'} flex-shrink-0 z-10 font-semibold`
                                 : 'glass-btn border-b-0 rounded-b-none text-[var(--text-secondary)] hover:bg-[var(--surface-icon-hover)] min-w-[38px] max-w-[220px] flex-1 shrink opacity-80 hover:opacity-100 z-0'
                               }
                               ${tab.pinned ? 'w-[42px] min-w-[42px] justify-center px-0 flex-none' : 'px-3'}
@@ -186,8 +179,6 @@ export default function TabBar() {
                             onClick={() => setActiveId(tab.id)}
                             onContextMenu={(e) => handleContextMenu(e, tab.id)}
                             onDoubleClick={() => togglePin(tab.id)}
-                            onMouseEnter={() => setHoveredTabId(tab.id)}
-                            onMouseLeave={() => setHoveredTabId(null)}
                             title={tab.title || 'New Tab'}
                           >
                             {/* Group color indicator */}
@@ -201,15 +192,8 @@ export default function TabBar() {
                             <div className="flex-shrink-0 flex items-center justify-center w-4 h-4">
                               {tab.loading ? (
                                 <div className="w-3.5 h-3.5 border-2 border-[var(--border-color)] border-t-[var(--accent-primary)] rounded-full animate-spin flex-shrink-0" />
-                              ) : tab.favicon ? (
-                                <img
-                                  src={tab.favicon}
-                                  className="w-4 h-4 rounded-sm"
-                                  alt=""
-                                  onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                                />
                               ) : (
-                                <Globe size={14} className="opacity-60" />
+                                <SiteIcon url={tab.url} iconUrl={tab.favicon} size={14} />
                               )}
                             </div>
 
@@ -225,14 +209,14 @@ export default function TabBar() {
                                 {isActive && splitTabId && (
                                    <>
                                      <div className="w-px h-3 bg-[var(--text-tertiary)] opacity-30 mx-0.5 flex-shrink-0" />
-                                     <div 
+                                     <div
                                        className="flex items-center gap-1 text-[var(--accent-primary)] hover:text-indigo-800 transition-colors cursor-pointer truncate max-w-[120px] bg-indigo-500/10 px-1.5 py-0.5 rounded-md"
                                        onClick={(e) => { e.stopPropagation(); setActiveId(splitTabId); }}
                                        title="Click to swap focus"
                                      >
                                        <Columns2 size={10} className="flex-shrink-0" />
                                        <span className="truncate text-xs font-semibold">{tabs.find(t => t.id === splitTabId)?.title}</span>
-                                       <button 
+                                       <button
                                          onClick={(e) => { e.stopPropagation(); closeTab(splitTabId); }}
                                          className="hover:bg-indigo-500/20 rounded p-0.5 ml-0.5 transition-colors"
                                          title="Close Split Pane"
@@ -264,7 +248,7 @@ export default function TabBar() {
                                 <X size={14} />
                               </button>
                             )}
-                            
+
                             {/* Mask overlay for smooth fade when text is very long and active */}
                             {isActive && !tab.pinned && <div className="absolute right-7 top-0 bottom-0 w-4 bg-gradient-to-r from-transparent to-[var(--bg-element)] pointer-events-none group-hover:opacity-0 transition-opacity" />}
 
@@ -310,12 +294,12 @@ export default function TabBar() {
                 <Pin size={14} /> {tabs.find(t => t.id === contextMenuTabId)?.pinned ? 'Unpin Tab' : 'Pin Tab'}
               </ContextMenuItem>
               <ContextMenuItem onClick={() => toggleMute(contextMenuTabId)}>
-                {tabs.find(t => t.id === contextMenuTabId)?.muted 
-                  ? <><Volume2 size={14} /> Unmute Site</> 
-                  : <><VolumeX size={14} /> Mute Site</>}
+                {tabs.find(t => t.id === contextMenuTabId)?.muted
+                  ? <><Volume2 size={14} /> Unmute tab media</>
+                  : <><VolumeX size={14} /> Mute tab media</>}
               </ContextMenuItem>
               <div className="h-px my-1 mx-2 bg-[var(--border-color)]" />
-              
+
               {/* Tab Group Options */}
               <div className="relative">
                 <button
@@ -324,7 +308,7 @@ export default function TabBar() {
                 >
                   <Palette size={14} /> Move to Group
                 </button>
-                
+
                 {showGroupMenu && (
                   <div className="ml-2 mt-1 p-2 rounded-xl" style={{ background: 'var(--glass-bg)', border: '1px solid var(--glass-border)' }}>
                     {tabGroups.map(group => {
@@ -355,7 +339,7 @@ export default function TabBar() {
                         value={newGroupName}
                         onChange={e => setNewGroupName(e.target.value)}
                         placeholder="New group..."
-                        className="flex-1 bg-transparent border-none outline-none text-xs px-1.5 py-1 rounded" 
+                        className="flex-1 bg-transparent border-none outline-none text-xs px-1.5 py-1 rounded"
                         style={{ color: 'var(--text-primary)', background: 'var(--glass-bg-active)' }}
                         onKeyDown={e => { if (e.key === 'Enter') createGroup(); }}
                       />
@@ -381,7 +365,7 @@ export default function TabBar() {
                   </div>
                 )}
               </div>
-              
+
               <div className="h-px my-1 mx-2 bg-[var(--border-color)]" />
               <ContextMenuItem onClick={() => closeOtherTabs(contextMenuTabId)} danger>
                 <X size={14} /> Close Other Tabs

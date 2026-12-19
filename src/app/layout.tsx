@@ -12,13 +12,13 @@ const inter = Inter({
 export const metadata: Metadata = {
   metadataBase: new URL('https://github.com/BGx-11/Veil'),
   title: 'Veil Browser | Open Source Privacy Browser',
-  description: 'An open-source desktop browser featuring on-device AI summarization, integrated tracking protection, and Tor network routing.',
+  description: 'A desktop browser for Windows with a reading view, split tabs, notes and optional tracker filters.',
   keywords: ['browser', 'open source browser', 'privacy browser', 'tor integration', 'local AI', 'tauri browser', 'nextjs browser'],
   authors: [{ name: 'Veil Browser Community' }],
   robots: 'index, follow',
   openGraph: {
     title: 'Veil Browser',
-    description: 'An open-source desktop browser featuring on-device AI summarization, integrated tracking protection, and Tor network routing.',
+    description: 'A desktop browser for Windows with a reading view, split tabs, notes and optional tracker filters.',
     url: 'https://github.com/BGx-11/Veil',
     siteName: 'Veil Browser',
     images: [
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'Veil Browser | Open Source Privacy Browser',
-    description: 'An open-source desktop browser featuring on-device AI summarization, integrated tracking protection, and Tor network routing.',
+    description: 'A desktop browser for Windows with a reading view, split tabs, notes and optional tracker filters.',
     images: ['/logo.png'],
   },
   icons: {
@@ -53,8 +53,6 @@ export default function RootLayout({
     <html lang="en" data-theme="light" suppressHydrationWarning className={cn("font-sans", inter.variable)}>
       <head>
         <link rel="icon" href="/logo.png" type="image/png" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
       </head>
       <body suppressHydrationWarning>
         {children}

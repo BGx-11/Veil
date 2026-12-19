@@ -20,10 +20,10 @@
   --text-tertiary: #71717a;
   --text-ghost: #52525b;
 
-  --accent-primary: #8b5cf6;
-  --accent-primary-hover: #7c3aed;
-  --accent: #8b5cf6;
-  --accent-glow: rgba(139, 92, 246, 0.2);
+  --accent-primary: #748cb6;
+  --accent-primary-hover: #5c76a2;
+  --accent: #748cb6;
+  --accent-glow: rgba(116, 140, 182, 0.2);
 
   --danger: #ef4444;
   --danger-surface: rgba(239, 68, 68, 0.1);
@@ -32,9 +32,9 @@
   --amber: #f59e0b;
   --warning: #f59e0b;
   --warning-surface: rgba(245, 158, 11, 0.1);
-  --violet: #8b5cf6;
-  --violet-glow: rgba(139, 92, 246, 0.15);
-  --accent-surface: rgba(139, 92, 246, 0.1);
+  --violet: #748cb6;
+  --violet-glow: rgba(116, 140, 182, 0.15);
+  --accent-surface: rgba(116, 140, 182, 0.1);
 
   --bg-base: #121212; /* Deep dark grey */
   --bg-element: #18181b; /* Slightly lighter for elements */
@@ -42,8 +42,8 @@
   --surface-icon-hover: rgba(255, 255, 255, 0.1);
   --border-color: rgba(255, 255, 255, 0.08);
 
-  --shadow-glow-accent: 0 0 12px rgba(139, 92, 246, 0.15);
-  --shadow-glow-violet: 0 0 12px rgba(139, 92, 246, 0.15);
+  --shadow-glow-accent: 0 0 12px rgba(116, 140, 182, 0.15);
+  --shadow-glow-violet: 0 0 12px rgba(116, 140, 182, 0.15);
 }
 
 [data-incognito="true"] {
@@ -52,12 +52,12 @@
   --glass-bg: rgba(26, 17, 36, 0.85);
   --glass-bg-hover: rgba(35, 23, 50, 0.9);
   --glass-bg-active: rgba(45, 30, 65, 0.95);
-  --border-color: rgba(139, 92, 246, 0.2);
-  --glass-border: rgba(139, 92, 246, 0.15);
-  --glass-border-strong: rgba(139, 92, 246, 0.25);
-  --glass-border-hover: rgba(139, 92, 246, 0.3);
-  --surface-icon-bg: rgba(139, 92, 246, 0.1);
-  --surface-icon-hover: rgba(139, 92, 246, 0.2);
+  --border-color: rgba(116, 140, 182, 0.2);
+  --glass-border: rgba(116, 140, 182, 0.15);
+  --glass-border-strong: rgba(116, 140, 182, 0.25);
+  --glass-border-hover: rgba(116, 140, 182, 0.3);
+  --surface-icon-bg: rgba(116, 140, 182, 0.1);
+  --surface-icon-hover: rgba(116, 140, 182, 0.2);
   --accent: #a78bfa;
 }
 
@@ -75,10 +75,10 @@
   --text-tertiary: #94a3b8;
   --text-ghost: #cbd5e1;
 
-  --accent-primary: #6366f1;
-  --accent-primary-hover: #4f46e5;
-  --accent: #6366f1;
-  --accent-glow: rgba(99, 102, 241, 0.2);
+  --accent-primary: #42669b;
+  --accent-primary-hover: #345581;
+  --accent: #42669b;
+  --accent-glow: rgba(66, 102, 155, 0.2);
 
   --danger: #ef4444;
   --danger-surface: rgba(239, 68, 68, 0.1);
@@ -87,9 +87,9 @@
   --amber: #f59e0b;
   --warning: #f59e0b;
   --warning-surface: rgba(245, 158, 11, 0.1);
-  --violet: #8b5cf6;
-  --violet-glow: rgba(139, 92, 246, 0.15);
-  --accent-surface: rgba(99, 102, 241, 0.1);
+  --violet: #748cb6;
+  --violet-glow: rgba(116, 140, 182, 0.15);
+  --accent-surface: rgba(66, 102, 155, 0.1);
 
   --bg-base: #f8fafc;
   --bg-element: rgba(255, 255, 255, 0.7);
@@ -97,9 +97,34 @@
   --surface-icon-hover: rgba(0, 0, 0, 0.06);
   --border-color: rgba(0, 0, 0, 0.06);
 
-  --shadow-glow-accent: 0 0 12px rgba(99, 102, 241, 0.15);
-  --shadow-glow-violet: 0 0 12px rgba(139, 92, 246, 0.15);
+  --shadow-glow-accent: 0 0 12px rgba(66, 102, 155, 0.15);
+  --shadow-glow-violet: 0 0 12px rgba(116, 140, 182, 0.15);
 }
+
+
+/* Shared aliases keep dialogs and controls readable in both themes. */
+:root, [data-theme="dark"], [data-theme="light"], [data-incognito="true"] {
+  --bg-primary: var(--bg-base);
+  --surface-bg: var(--bg-element);
+  --bg-element-hover: var(--surface-icon-hover);
+  --surface-disabled-bg: var(--surface-icon-bg);
+  --accent-danger: var(--danger);
+  --accent-warning: var(--warning);
+  --glow-primary: var(--shadow-glow-accent);
+  --glow-danger: 0 0 12px var(--danger-surface);
+  --bg: var(--bg-base);
+  --border: var(--border-color);
+  --red: var(--danger);
+  --text-1: var(--text-primary);
+  --text-2: var(--text-secondary);
+  --text-3: var(--text-tertiary);
+  --foreground: var(--text-primary);
+  --secondary: var(--glass-bg-active);
+  --radius-md: 0.5rem;
+  --neu-light: transparent;
+}
+
+:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 
 body {
   background: var(--bg-base);
@@ -170,7 +195,7 @@ body {
 
 /* Primary Accent Buttons */
 .glass-btn-accent {
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  background: linear-gradient(135deg, #42669b, #345581);
   color: white;
   border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow: 0 8px 20px rgba(79, 70, 229, 0.25);
@@ -178,7 +203,7 @@ body {
 }
 
 .glass-btn-accent:hover {
-  background: linear-gradient(135deg, #4f46e5, #4338ca);
+  background: linear-gradient(135deg, #345581, #4338ca);
   transform: translateY(-2px);
   box-shadow: 0 12px 28px rgba(79, 70, 229, 0.35);
 }
@@ -190,7 +215,7 @@ body {
 
 /* Text Gradients */
 .text-gradient {
-  background: linear-gradient(135deg, #4f46e5, #ec4899);
+  background: linear-gradient(135deg, #345581, #ec4899);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -229,4 +254,3 @@ body {
 .animate-fade-in {
   animation: fadeIn 0.3s ease-out;
 }
-
