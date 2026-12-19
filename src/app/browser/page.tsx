@@ -1,12 +1,14 @@
 'use client';
 
+import './shell.css';
 import React, { useEffect, useRef, useState } from 'react';
 import { Toaster } from 'sonner';
 import { Shield, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
-import { useBrowserStore, NEWTAB, HISTORY, isInternal } from '@/lib/store';
+import { useBrowserStore, type BrowserSettings, type DownloadItem, getInternalTitle, isInternal } from '@/lib/store';
 import { useKeyboardShortcuts } from '@/lib/useKeyboardShortcuts';
 import { safeInvoke } from '@/lib/ipcLogger';
 
@@ -24,14 +26,15 @@ import TabSearch from '../TabSearch';
 
 export default function BrowserShell() {
   const {
-    tabs, activeId, setTabs, setActiveId, isIncognito, setIsIncognito,
-    settings, updateSettings, slmOpen, setSlmOpen, toasts, addToast
+    tabs, activeId, setTabs, isIncognito, setIsIncognito,
+    settings, updateSettings, slmOpen, setSlmOpen, addToast
   } = useBrowserStore();
 
   const [mounted, setMounted] = useState(false);
+  const showTabSearch = useBrowserStore(state => state.tabSearchOpen);
+  const sidebarOpen = useBrowserStore(state => state.sidebarOpen);
   const [urlInput, setUrlInput] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [slmContext, setSlmContext] = useState('');
   const [torError, setTorError] = useState('');
   const [showTorWarning, setShowTorWarning] = useState(false);
   const [dontShowTorWarningAgain, setDontShowTorWarningAgain] = useState(false);
@@ -59,14 +62,7 @@ export default function BrowserShell() {
       const newHistory = t.history.slice(0, t.historyIndex + 1);
       newHistory.push(url);
 
-      // Also add to global history
-      if (!isInternal(url)) {
-        setTimeout(() => {
-          useBrowserStore.getState().addHistoryEntry({ url, title: url, timestamp: Date.now() });
-        }, 0);
-      }
-
-      return { ...t, url, title: url, history: newHistory, historyIndex: newHistory.length - 1, loading: !isInternal(url), loadProgress: 10, error: undefined, redirectChain: [], readerMode: false };
+      return { ...t, url, title: getInternalTitle(url), favicon: undefined, history: newHistory, historyIndex: newHistory.length - 1, loading: !isInternal(url), loadProgress: 10, error: undefined, redirectChain: [], readerMode: false };
     }));
   };
 
@@ -74,7 +70,7 @@ export default function BrowserShell() {
     const active = tabs.find(t => t.id === activeId);
     if (active && active.historyIndex > 0) {
       const prevUrl = active.history[active.historyIndex - 1];
-      setTabs(p => p.map(t => t.id === activeId ? { ...t, url: prevUrl, historyIndex: t.historyIndex - 1, error: undefined, readerMode: false } : t));
+      setTabs(p => p.map(t => t.id === activeId ? { ...t, url: prevUrl, title: getInternalTitle(prevUrl), favicon: undefined, historyIndex: t.historyIndex - 1, error: undefined, readerMode: false } : t));
     }
   };
 
@@ -82,7 +78,7 @@ export default function BrowserShell() {
     const active = tabs.find(t => t.id === activeId);
     if (active && active.historyIndex < active.history.length - 1) {
       const nextUrl = active.history[active.historyIndex + 1];
-      setTabs(p => p.map(t => t.id === activeId ? { ...t, url: nextUrl, historyIndex: t.historyIndex + 1, error: undefined, readerMode: false } : t));
+      setTabs(p => p.map(t => t.id === activeId ? { ...t, url: nextUrl, title: getInternalTitle(nextUrl), favicon: undefined, historyIndex: t.historyIndex + 1, error: undefined, readerMode: false } : t));
     }
   };
 
@@ -108,14 +104,15 @@ export default function BrowserShell() {
   useKeyboardShortcuts(urlInputRef, nav, goBack, goFwd, reload, wvRefs);
 
   useEffect(() => {
-    setMounted(true);
+    const ready = requestAnimationFrame(() => setMounted(true));
     const incognito = typeof window !== 'undefined' && window.location.search.includes('incognito=true');
     if (incognito) {
       setIsIncognito(true);
+      updateSettings({ hasCompletedSetup: true });
     }
 
     try {
-      const savedSettings = localStorage.getItem('veil-settings');
+      const savedSettings = !incognito && localStorage.getItem('veil-settings');
       if (savedSettings) {
         // Deep-migrate any remaining browser:// links in settings to veil://
         const migratedSettingsStr = savedSettings.replace(/browser:\/\//g, 'veil://');
@@ -132,21 +129,23 @@ export default function BrowserShell() {
           // The backend state is checked below before displaying a connection status.
         }
       }
-    } catch (e) {}
+    } catch {}
 
     // The proxy is shared across windows; reflect its actual state on startup.
     safeInvoke<boolean>('get_tor_enabled').then(enabled => {
       if (typeof enabled === 'boolean') updateSettings({ torMode: enabled, torStatus: enabled ? 'connecting' : 'disconnected' });
     });
 
-    let unsubResize: Promise<() => void> | undefined;
+    let unsubService: Promise<() => void> | undefined;
     let unsubTorLog: Promise<() => void> | undefined;
     let unsubDownloadStart: Promise<() => void> | undefined;
     let unsubDownloadProgress: Promise<() => void> | undefined;
     try {
-      if (typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__) {
-        unsubResize = listen('window-resized', () => {});
-        unsubTorLog = listen('tor-log', (event: any) => {
+      if (isTauri()) {
+        unsubService = listen('service-unavailable', () => {
+          useBrowserStore.getState().addToast('Veil’s local service stopped. Restart Veil to reconnect.', 'warning');
+        });
+        unsubTorLog = listen<string>('tor-log', (event) => {
           const log = event.payload as string;
           useBrowserStore.getState().addTorLog(log);
           const currentStatus = useBrowserStore.getState().settings.torStatus;
@@ -162,67 +161,105 @@ export default function BrowserShell() {
              useBrowserStore.getState().updateSettings({ torStatus: 'connecting' });
           }
         });
-        unsubDownloadStart = listen('download-started', (event: any) => {
+        unsubDownloadStart = listen<{ id: string; filename: string; url: string; total_bytes: number }>('download-started', (event) => {
           const { id, filename, url, total_bytes } = event.payload;
           useBrowserStore.getState().addOrUpdateDownload({
-            id, filename, url, totalBytes: total_bytes, receivedBytes: 0, state: 'progressing', savePath: '', startTime: Date.now()
+            id, filename, url, totalBytes: total_bytes, receivedBytes: 0, state: 'progressing', startTime: Date.now()
           });
           useBrowserStore.getState().addToast(`Started downloading ${filename}`, 'info');
         });
-        unsubDownloadProgress = listen('download-progress', (event: any) => {
-          const { id, received_bytes, state, save_path } = event.payload;
+        unsubDownloadProgress = listen<{ id: string; received_bytes: number; state: DownloadItem['state'] }>('download-progress', (event) => {
+          const { id, received_bytes, state } = event.payload;
           useBrowserStore.getState().addOrUpdateDownload({
-            id, receivedBytes: received_bytes, state, savePath: save_path
-          } as any);
+            id, receivedBytes: received_bytes, state, updatedAt: Date.now()
+          });
           if (state === 'completed') {
             useBrowserStore.getState().addToast(`Download complete`, 'success');
           }
         });
       }
-    } catch (e) {
+    } catch {
       console.warn('Tauri API not available (likely running in standard browser)');
     }
 
     return () => {
-      if (unsubResize) unsubResize.then(f => f && f());
+      cancelAnimationFrame(ready);
+      if (unsubService) unsubService.then(f => f && f());
       if (unsubTorLog) unsubTorLog.then(f => f && f());
       if (unsubDownloadStart) unsubDownloadStart.then(f => f && f());
       if (unsubDownloadProgress) unsubDownloadProgress.then(f => f && f());
     };
-  }, []);
+  }, [setIsIncognito, updateSettings]);
 
   useEffect(() => {
     if (mounted) {
       if (!isIncognito) {
-        localStorage.setItem('veil-settings', JSON.stringify(settings));
+        try {
+          localStorage.setItem('veil-settings', JSON.stringify(settings));
+        } catch {
+          addToast('Storage is full or unavailable. Recent changes are only in memory.', 'warning');
+        }
       }
-      safeInvoke('sync_privacy_settings', { settings });
     }
-  }, [settings, mounted, isIncognito]);
+  }, [settings, mounted, isIncognito, addToast]);
+
+  useEffect(() => {
+    if (!mounted || !isIncognito || !isTauri()) return;
+    let current = true;
+    type Filters = Pick<BrowserSettings, 'adBlocker' | 'stripReferer' | 'blockCookies' |
+      'httpsOnly' | 'blockWebRTC' | 'canvasNoise' | 'normalMode'>;
+    const subscription = listen<Filters>('privacy-settings-changed', event => {
+      if (current) updateSettings(event.payload);
+    });
+    subscription.then(async () => {
+      const filters = await safeInvoke<Filters>('get_privacy_settings');
+      if (current && filters) updateSettings(filters);
+    }).catch(() => addToast('Could not read shared filters', 'warning'));
+    return () => { current = false; void subscription.then(stop => stop()).catch(() => {}); };
+  }, [mounted, isIncognito, updateSettings, addToast]);
+
+  const { adBlocker, stripReferer, blockCookies, httpsOnly, blockWebRTC, canvasNoise, normalMode } = settings;
+  useEffect(() => {
+    if (!mounted || isIncognito) return;
+    safeInvoke('sync_privacy_settings', { settings: {
+      adBlocker, stripReferer, blockCookies, httpsOnly, blockWebRTC, canvasNoise, normalMode,
+    } });
+  }, [mounted, isIncognito, adBlocker, stripReferer, blockCookies, httpsOnly, blockWebRTC, canvasNoise, normalMode]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.darkMode ? 'dark' : 'light');
   }, [settings.darkMode]);
 
 
-  useEffect(() => {
-    const active = tabs.find(t => t.id === activeId);
-    if (slmOpen && active && !isInternal(active.url)) {
-      const iframe = wvRefs.current[active.id];
-      let text = '';
-      try {
-        const doc = iframe?.contentDocument || iframe?.contentWindow?.document;
-        text = doc?.body?.innerText?.substring(0, 5000) || '';
-      } catch (_e) {}
-      setSlmContext(`URL: ${active.url}\nTitle: ${active.title}${text ? `\nPage Content:\n${text}` : ''}`);
-    } else if (active && isInternal(active.url)) {
-      setSlmContext(`Internal Page: ${active.url}`);
-    }
-  }, [slmOpen, activeId, tabs]);
+  // The embedded page runs in a sandbox. Only ask for visible text after
+  // the reader explicitly chooses a page action in the AI panel.
+  function readArticle(): Promise<string> {
+    const state = useBrowserStore.getState();
+    const active = state.tabs.find(tab => tab.id === state.activeId);
+    const frame = wvRefs.current[state.activeId]?.contentWindow;
+    if (!state.settings.slmConsent || !active || isInternal(active.url) || !frame) return Promise.resolve('');
+    const request = crypto.randomUUID();
+    return new Promise(resolve => {
+      const finish = (text: string) => {
+        window.clearTimeout(timeout);
+        window.removeEventListener('message', receive);
+        const now = useBrowserStore.getState();
+        const samePage = now.tabs.some(tab => tab.id === active.id && tab.url === active.url);
+        resolve(now.slmOpen && now.settings.slmConsent && now.activeId === active.id && samePage ? text : '');
+      };
+      const receive = (event: MessageEvent) => {
+        if (event.source === frame && event.data?.type === 'veil-article' && event.data.request === request &&
+            typeof event.data.text === 'string') finish(event.data.text.slice(0, 5000).trim());
+      };
+      const timeout = window.setTimeout(() => finish(''), 2000);
+      window.addEventListener('message', receive);
+      frame.postMessage({ type: 'veil-read-article', request }, '*');
+    });
+  }
 
   const executeTorToggle = async (newVal: boolean) => {
     updateSettings({ torStatus: newVal ? 'connecting' : 'disconnected' });
-    const res: any = await safeInvoke('toggle_tor', { enable: newVal });
+    const res = await safeInvoke<string>('toggle_tor', { enable: newVal });
     if (res && typeof res === 'string') {
       updateSettings({ torMode: newVal });
       if (!newVal) {
@@ -233,17 +270,18 @@ export default function BrowserShell() {
       }
     } else {
       updateSettings({ torMode: settings.torMode, torStatus: settings.torStatus || 'disconnected' });
-      setTorError(typeof res === 'object' && res?.error ? res.error : 'Unknown Tor Error');
+      setTorError('Could not change the connection. Check the desktop service.');
     }
   };
 
-  const toggleSetting = async (key: string, value?: any) => {
-    const newVal = value !== undefined ? value : !(settings as any)[key];
+  const toggleSetting = async (key: keyof BrowserSettings, value?: unknown) => {
+    if (isIncognito && key === 'normalMode') return;
+    const newVal = value !== undefined ? value : !settings[key];
     if (key === 'torMode') {
       if (newVal && !settings.torWarningDismissed) {
         setShowTorWarning(true);
       } else {
-        await executeTorToggle(newVal);
+        await executeTorToggle(Boolean(newVal));
       }
     } else {
       updateSettings({ [key]: newVal });
@@ -254,16 +292,16 @@ export default function BrowserShell() {
 
   return (
     <ErrorBoundary>
-      <div className="flex flex-col w-screen h-screen overflow-hidden bg-transparent text-[var(--text-primary)]" data-incognito={isIncognito}>
+      <div className="veil-shell flex flex-col w-screen h-screen overflow-hidden bg-transparent text-[var(--text-primary)]" data-incognito={isIncognito}>
         <AuroraBackground isDark={settings.darkMode} isIncognito={isIncognito} />
 
         {/* Custom Titlebar (Drag Region & Window Controls) */}
         <div data-tauri-drag-region className="h-8 flex items-center justify-between px-3 flex-shrink-0 drag-region z-50">
 
-          <div className="w-[150px]" /> {/* Spacer for centering */}
+          <span className="title-brand"><span className="veil-mark" aria-hidden="true" />Veil</span>
 
           <div className="text-[11px] font-medium text-[var(--text-tertiary)] pointer-events-none select-none tracking-widest uppercase text-center flex-1 flex items-center justify-center gap-2">
-            Veil Browser {isIncognito && <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-400">Incognito</span>}
+            {isIncognito && <span className="px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-400">Incognito</span>}
           </div>
 
           {/* Window Controls (Top Right) */}
@@ -308,7 +346,7 @@ export default function BrowserShell() {
                     onChange={(e) => setDontShowTorWarningAgain(e.target.checked)}
                     className="w-4 h-4 rounded border-gray-600 bg-gray-700/50 accent-orange-500"
                   />
-                  Don't show this again
+                  Don’t show this again
                 </label>
 
                 <div className="flex gap-3 justify-end">
@@ -338,21 +376,21 @@ export default function BrowserShell() {
 
         <Toaster
           position="bottom-right"
-          theme="dark" // We are using a dark Zen theme globally now
+          theme={settings.darkMode ? 'dark' : 'light'}
           toastOptions={{
             className: 'bg-[var(--bg-element)] border border-[var(--border-color)] text-[var(--text-primary)] font-medium shadow-2xl rounded-2xl p-4'
           }}
         />
-        <div className="flex-1 flex min-h-0 px-2 sm:px-3 pb-2 sm:pb-3 gap-2 sm:gap-3">
+        {settings.hasCompletedSetup && <div className="flex-1 flex min-h-0 px-2 sm:px-3 pb-2 sm:pb-3 gap-2 sm:gap-3">
 
           {/* Sidebar (Hidden on very small screens) */}
-          <div className="hidden sm:block h-full w-16 flex-shrink-0 relative z-[100]">
+          {sidebarOpen && <div className="hidden sm:block h-full w-16 flex-shrink-0 relative z-[100]">
             <Sidebar />
-          </div>
+          </div>}
 
           {/* Main Content Area */}
           <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative bg-[var(--bg-element)] border border-[var(--border-color)] rounded-xl">
-            {!settings.useVerticalTabs && <TabBar />}
+            {(!settings.useVerticalTabs || !sidebarOpen) && <TabBar />}
             <Toolbar
               urlInputRef={urlInputRef}
               urlInput={urlInput}
@@ -367,14 +405,14 @@ export default function BrowserShell() {
             <div className="flex-1 relative overflow-hidden rounded-xl mx-2 mb-2">
               <TabWorkspace nav={nav} wvRefs={wvRefs} onToggleSetting={toggleSetting} />
               <ZoomIndicator />
-              <SLMPanel isOpen={slmOpen} onClose={() => setSlmOpen(false)} currentContext={slmContext} />
+              <SLMPanel isOpen={slmOpen} onClose={() => setSlmOpen(false)} readArticle={readArticle} />
             </div>
           </div>
 
-        </div>
+        </div>}
 
         {/* Tab Search Overlay */}
-        <TabSearch />
+        {showTabSearch && <TabSearch />}
 
         {/* Settings Modal */}
         <AnimatePresence>

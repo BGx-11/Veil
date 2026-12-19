@@ -5,7 +5,7 @@ import { isInternal } from './store';
  */
 export function parseNavigationInput(input: string): string {
   // Strip surrounding quotes (common when pasting URLs) and whitespace
-  let raw = input.trim().replace(/^["']+|["']+$/g, '').trim();
+  const raw = input.trim().replace(/^["']+|["']+$/g, '').trim();
   if (!raw) return '';
 
   if (raw.startsWith('http://') || raw.startsWith('https://') || isInternal(raw)) {

@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, Diamond, MessageCircle, Phone, Heart, Clock, MoreHorizontal, User, FileText, LayoutGrid, Globe, Plus, X, Volume2, VolumeX, Video, Mic, Settings, Briefcase, Bookmark, ChevronDown, Check, Layers, Code, Ghost, Trash2, Download, KeyRound } from 'lucide-react';
-import { useBrowserStore, type Tab } from '@/lib/store';
+import { Sparkles, Diamond, MessageCircle, Phone, Heart, Clock, MoreHorizontal, User, FileText, LayoutGrid, Globe, Plus, X, Volume2, VolumeX, Settings, Briefcase, Bookmark, ChevronDown, Check, Code, Ghost, Trash2, Download, KeyRound } from 'lucide-react';
+import { useBrowserStore } from '@/lib/store';
 import SiteIcon from './SiteIcon';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
-const iconMap: Record<string, any> = {
+const iconMap: Record<string, typeof Globe> = {
   Sparkles, Diamond, MessageCircle, Phone, Heart, Clock, MoreHorizontal, User, FileText, LayoutGrid, Globe, Settings, Briefcase, Bookmark, Code, Ghost
 };
 
@@ -18,15 +18,13 @@ export default function Sidebar() {
 
   const [hoveredTabId, setHoveredTabId] = useState<string | null>(null);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
-  const [isHovered, setIsHovered] = useState(false);
+  const [pointerOver, setIsHovered] = useState(false);
   const hoverTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
   
-  useEffect(() => {
-    if (workspaceMenuOpen) {
-      if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-      setIsHovered(true);
-    }
-  }, [workspaceMenuOpen]);
+  const isHovered = pointerOver || workspaceMenuOpen;
+  useEffect(() => () => {
+    if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+  }, []);
 
   const handleMouseEnter = () => {
     if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
@@ -34,7 +32,6 @@ export default function Sidebar() {
   };
 
   const handleMouseLeave = () => {
-    if (workspaceMenuOpen) return;
     hoverTimeoutRef.current = setTimeout(() => {
       setIsHovered(false);
     }, 150);
@@ -92,6 +89,9 @@ export default function Sidebar() {
           <button onClick={() => addTab('veil://settings')} title="Settings" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-slate-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-slate-300 group">
             <Settings size={18} className="group-hover:scale-110 transition-transform" />
           </button>
+          <button onClick={() => addTab('veil://notes')} title="Notes" aria-label="Notes" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-[var(--surface-icon-hover)] text-[var(--text-secondary)]">
+            <FileText size={18} />
+          </button>
           <button onClick={() => addTab('veil://passwords')} title="Passwords" className="aspect-square w-full rounded-2xl flex items-center justify-center bg-[var(--surface-icon-bg)] hover:bg-indigo-500/10 text-[var(--text-secondary)] transition-all duration-300 hover:text-indigo-400 group">
             <KeyRound size={18} className="group-hover:scale-110 transition-transform" />
           </button>
@@ -107,6 +107,7 @@ export default function Sidebar() {
       <div className="px-3 pb-2 pt-1 flex justify-center drag-region relative z-[100]">
         <button 
           className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-[var(--surface-icon-bg)] transition-colors no-drag overflow-hidden"
+          aria-label="Switch workspace" aria-expanded={workspaceMenuOpen}
           onClick={() => setWorkspaceMenuOpen(!workspaceMenuOpen)}
         >
           <div className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--text-primary)] flex-shrink-0">
@@ -147,6 +148,13 @@ export default function Sidebar() {
                     <div
                       key={ws.id}
                       role="button"
+                      onKeyDown={e => {
+                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          setActiveWorkspaceId(ws.id);
+                          setWorkspaceMenuOpen(false);
+                        }
+                      }}
                       tabIndex={0}
                       onClick={() => {
                         setActiveWorkspaceId(ws.id);

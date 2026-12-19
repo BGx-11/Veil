@@ -10,7 +10,8 @@
     "tauri:build": "node ./scripts/tauri-build.cjs",
     "dev:next": "node ./node_modules/next/dist/bin/next dev",
     "lint": "node ./node_modules/eslint/bin/eslint.js src",
-    "test": "node --test tests-reader.mjs tests-vault.mjs tests-favicon.mjs"
+    "test:ui": "node scripts/ui-check.cjs",
+    "test": "node --test tests-reader.mjs tests-vault.mjs tests-favicon.mjs tests-settings.mjs tests-workspaces.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

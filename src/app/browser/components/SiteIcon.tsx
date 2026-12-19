@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import React, { useState } from 'react';
 import { Globe } from 'lucide-react';
 import { useBrowserStore } from '@/lib/store';
@@ -13,5 +14,5 @@ export default function SiteIcon({ url, iconUrl, size = 16 }: { url: string; ico
   const target = candidates.find(candidate => !failedUrl[candidate]);
   if (!target) return <Globe size={size} aria-hidden="true" className="opacity-70" />;
   const source = `http://127.0.0.1:8181/proxy?url=${encodeURIComponent(target)}&raw=true${privateProxyQuery(isIncognito)}`;
-  return <img src={source} loading="lazy" width={size} height={size} alt="" aria-hidden="true" className="object-contain rounded-sm" onError={() => setFailedUrl(previous => ({ ...previous, [target]: true }))} />;
+  return <Image unoptimized src={source} loading="lazy" width={size} height={size} alt="" aria-hidden="true" className="object-contain rounded-sm" onError={() => setFailedUrl(previous => ({ ...previous, [target]: true }))} />;
 }

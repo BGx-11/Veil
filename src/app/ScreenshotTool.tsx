@@ -1,57 +1,53 @@
 'use client';
 
-import { useBrowserStore, isInternal } from '@/lib/store';
-import html2canvas from 'html2canvas';
+type Notify = (message: string, type: 'success' | 'info' | 'warning') => void;
 
-/**
- * Takes a screenshot of the currently active tab's iframe and copies to clipboard + triggers download.
- * Falls back to a toast if the tab is an internal page or the iframe is cross-origin.
- */
-export async function captureScreenshot(addToast: (msg: string, type?: 'success' | 'info' | 'warning') => void) {
-  try {
-    // UI Feedback: Create a flash overlay
-    const flash = document.createElement('div');
-    flash.className = 'fixed inset-0 bg-white z-[999999] opacity-80 pointer-events-none transition-opacity duration-500 ease-out';
-    document.body.appendChild(flash);
-    
-    // Force reflow and start fade out
-    flash.getBoundingClientRect();
-    requestAnimationFrame(() => {
-      flash.style.opacity = '0';
-      setTimeout(() => flash.remove(), 500);
-    });
-
-    // Capture the entire browser window (PrtScn functionality)
-    const canvas = await html2canvas(document.body, { 
-      useCORS: true,
-      logging: false,
-      ignoreElements: (element) => element === flash
-    });
-    
-    canvas.toBlob(async (blob: Blob | null) => {
-      if (blob) {
-        await copyBlobToClipboard(blob, addToast);
-      }
-    }, 'image/png');
-  } catch (err) {
-    addToast('Failed to capture screenshot', 'warning');
+// Drawing a sandboxed iframe with an HTML renderer produces a blank page.
+// Use the system picker and stop the stream as soon as one frame is available.
+export async function captureScreenshot(notify: Notify) {
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    notify('Use Windows + Shift + S to capture this window.', 'info');
+    return;
   }
-}
 
-async function copyBlobToClipboard(blob: Blob, addToast: (msg: string, type?: 'success' | 'info' | 'warning') => void) {
+  let stream: MediaStream | undefined;
+  const video = document.createElement('video');
+  const canvas = document.createElement('canvas');
   try {
-    await navigator.clipboard.write([
-      new ClipboardItem({ 'image/png': blob })
-    ]);
-    addToast('Screenshot copied to clipboard!', 'success');
-  } catch (err) {
-    // Fallback: download the image if clipboard fails
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `veil-screenshot-${Date.now()}.png`;
-    a.click();
-    URL.revokeObjectURL(url);
-    addToast('Screenshot saved to downloads', 'success');
+    stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { displaySurface: 'window' } });
+    video.muted = true;
+    video.srcObject = stream;
+    await video.play();
+    if (!video.videoWidth || !video.videoHeight) throw new Error('No frame');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas unavailable');
+    context.drawImage(video, 0, 0);
+  } catch (error) {
+    if (error instanceof DOMException && ['NotAllowedError', 'AbortError'].includes(error.name)) {
+      notify('Screenshot cancelled', 'info');
+    } else {
+      notify('No screenshot taken. Try Windows + Shift + S.', 'warning');
+    }
+    return;
+  } finally {
+    stream?.getTracks().forEach(track => track.stop());
+    video.srcObject = null;
   }
+
+  canvas.toBlob(async blob => {
+    if (!blob) return notify('Could not save the screenshot', 'warning');
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      notify('Screenshot copied', 'success');
+    } catch {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'veil-' + Date.now() + '.png';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      notify('Clipboard unavailable. Screenshot download requested.', 'info');
+    }
+  }, 'image/png');
 }

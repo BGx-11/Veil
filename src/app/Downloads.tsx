@@ -19,14 +19,14 @@ export default function Downloads() {
 
   const getSpeed = (dl: DownloadItem) => {
     if (!dl.startTime || dl.state !== 'progressing' || dl.isPaused) return '';
-    const elapsed = (Date.now() - dl.startTime) / 1000;
+    const elapsed = ((dl.updatedAt ?? dl.startTime) - dl.startTime) / 1000;
     if (elapsed < 1) return '';
     return `${formatBytes(dl.receivedBytes / elapsed)}/s`;
   };
 
   const getETA = (dl: DownloadItem) => {
     if (!dl.startTime || dl.state !== 'progressing' || dl.isPaused || dl.totalBytes === 0) return '';
-    const elapsed = (Date.now() - dl.startTime) / 1000;
+    const elapsed = ((dl.updatedAt ?? dl.startTime) - dl.startTime) / 1000;
     if (elapsed < 1) return '';
     const speed = dl.receivedBytes / elapsed;
     if (speed === 0) return '';
@@ -36,20 +36,24 @@ export default function Downloads() {
     return `${Math.floor(remaining / 3600)}h ${Math.ceil((remaining % 3600) / 60)}m left`;
   };
 
-  const openFile = (path: string) => safeInvoke('open_file', { path });
+  const showDownload = (id: string) => safeInvoke('show_download', { id });
   const setPaused = async (id: string, pause: boolean) => {
     const result = await safeInvoke<string>(pause ? 'pause_download' : 'resume_download', { id });
-    if (result) useBrowserStore.getState().addOrUpdateDownload({ id, isPaused: pause } as DownloadItem);
+    if (result) useBrowserStore.getState().addOrUpdateDownload({ id, isPaused: pause });
   };
   const cancelDownload = (id: string) => safeInvoke('cancel_download', { id });
-  const clearCompleted = () => clearCompletedDownloadsStore();
+  const clearCompleted = () => {
+    const ids = downloads.filter(item => item.state !== 'progressing').map(item => item.id);
+    void safeInvoke('forget_downloads', { ids });
+    clearCompletedDownloadsStore();
+  };
 
   const hasCompleted = downloads.some(d => d.state !== 'progressing');
 
   function ActionButton({ onClick, title, danger, children }: { onClick: () => void; title?: string; danger?: boolean; children: React.ReactNode }) {
     return (
       <button
-        onClick={onClick} title={title}
+        onClick={onClick} title={title} aria-label={title}
         className="w-8 h-8 flex items-center justify-center rounded-lg transition-all duration-150"
         style={{ background: 'var(--glass-bg)', border: '1px solid var(--glass-border)', color: danger ? 'var(--danger)' : 'var(--text-secondary)' }}
         onMouseEnter={e => { e.currentTarget.style.background = danger ? 'var(--danger-surface)' : 'var(--glass-bg-hover)'; }}
@@ -155,11 +159,11 @@ export default function Downloads() {
                   )}
                   {dl.state === 'completed' && (
                     <button
-                      onClick={() => openFile(dl.savePath)}
+                      onClick={() => showDownload(dl.id)}
                       className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
                       style={{ background: 'var(--glass-bg)', color: 'var(--text-primary)', border: '1px solid var(--glass-border)' }}
                     >
-                      <FolderOpen size={13} /> Open
+                      <FolderOpen size={13} /> Show in folder
                     </button>
                   )}
                 </div>

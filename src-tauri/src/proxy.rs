@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use url::Url;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
 use futures_util::StreamExt;
@@ -65,6 +65,31 @@ pub struct ProxyContext {
 pub struct DownloadControl { pub paused: AtomicBool, pub cancelled: AtomicBool }
 pub type PrivateClients = Arc<Mutex<HashMap<String, (Client, Option<Client>)>>>;
 pub type DownloadRegistry = Arc<Mutex<HashMap<String, Arc<DownloadControl>>>>;
+// Only the download worker gets to associate an id with a local file.
+#[derive(Default)]
+pub struct CompletedDownloads(Mutex<HashMap<String, PathBuf>>);
+
+impl CompletedDownloads {
+    pub fn path(&self, id: &str) -> Result<PathBuf, String> {
+        self.0.lock().map_err(|_| "Download state unavailable.")?
+            .get(id).cloned().ok_or_else(|| "Unknown download.".to_owned())
+    }
+
+    pub fn forget(&self, ids: &[String]) -> Result<(), String> {
+        let mut finished = self.0.lock().map_err(|_| "Download state unavailable.")?;
+        for id in ids {
+            finished.remove(id);
+        }
+        Ok(())
+    }
+
+    fn record(&self, id: &str, file: &std::path::Path) {
+        if let Ok(mut finished) = self.0.lock() {
+            finished.insert(id.to_owned(), file.to_owned());
+        }
+    }
+}
+
 static DOWNLOAD_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Serialize, Clone)]
@@ -80,7 +105,6 @@ pub struct DownloadProgress {
     pub id: String,
     pub received_bytes: u64,
     pub state: String,
-    pub save_path: Option<String>,
 }
 
 fn safe_download_name(input: &str) -> String {
@@ -127,9 +151,10 @@ fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: St
     });
     
     tokio::spawn(async move {
-        let download_dir = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
+        let download_dir = dirs::download_dir();
         let mut opened = None;
         for index in 0..1000 {
+            let Some(download_dir) = &download_dir else { break };
             let name = if index == 0 { filename.clone() } else {
                 let path = std::path::Path::new(&filename);
                 let stem = path.file_stem().and_then(|x| x.to_str()).unwrap_or("downloaded_file");
@@ -145,7 +170,7 @@ fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: St
         let (save_path, mut file) = match opened {
             Some(value) => value,
             None => {
-                let _ = app_handle.emit("download-progress", DownloadProgress { id: id.clone(), received_bytes: 0, state: "interrupted".into(), save_path: None });
+                let _ = app_handle.emit("download-progress", DownloadProgress { id: id.clone(), received_bytes: 0, state: "interrupted".into() });
                 if let Ok(mut registry) = downloads.lock() { registry.remove(&id); }
                 return;
             }
@@ -166,18 +191,22 @@ fn handle_download(res: reqwest::Response, app_handle: AppHandle, target_url: St
                 None => break,
             }
             if last_emit.elapsed().as_millis() > 500 {
-                let _ = app_handle.emit("download-progress", DownloadProgress { id: id.clone(), received_bytes, state: "progressing".into(), save_path: None });
+                let _ = app_handle.emit("download-progress", DownloadProgress { id: id.clone(), received_bytes, state: "progressing".into() });
                 last_emit = std::time::Instant::now();
             }
         }
         if outcome == "completed" && (file.flush().await.is_err() || (total_bytes > 0 && received_bytes != total_bytes)) { outcome = "interrupted"; }
         drop(file);
-        if outcome != "completed" { let _ = tokio::fs::remove_file(&save_path).await; }
+        if outcome == "completed" {
+            app_handle.state::<CompletedDownloads>().record(&id, &save_path);
+        } else {
+            let _ = tokio::fs::remove_file(&save_path).await;
+        }
         let _ = app_handle.emit("download-progress", DownloadProgress {
             id: id.clone(),
             received_bytes,
             state: outcome.to_string(),
-            save_path: if outcome == "completed" { Some(save_path.to_string_lossy().to_string()) } else { None },
+
         });
         if let Ok(mut registry) = downloads.lock() { registry.remove(&id); }
     });
@@ -280,13 +309,14 @@ const CANVAS_NOISE_SCRIPT: &str = r#"<script>
 </script>"#;
 
 pub async fn start_proxy(
+    listener: std::net::TcpListener,
     tor_state: Arc<Mutex<bool>>,
     privacy: Arc<Mutex<PrivacySettings>>,
     blocked_count: Arc<Mutex<u64>>,
     app_handle: AppHandle,
     downloads: DownloadRegistry,
     private_clients: PrivateClients,
-) {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let blocklist = Arc::new(build_blocklist());
     let referer_map = Arc::new(Mutex::new(std::collections::HashMap::new()));
     
@@ -295,19 +325,12 @@ pub async fn start_proxy(
         headers.insert(reqwest::header::ACCEPT, "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8".parse().unwrap());
         headers.insert(reqwest::header::ACCEPT_LANGUAGE, "en-US,en;q=0.5".parse().unwrap());
         headers.insert(reqwest::header::UPGRADE_INSECURE_REQUESTS, "1".parse().unwrap());
-        headers.insert("Sec-Fetch-Dest", "document".parse().unwrap());
-        headers.insert("Sec-Fetch-Mode", "navigate".parse().unwrap());
-        headers.insert("Sec-Fetch-Site", "none".parse().unwrap());
-        headers.insert("Sec-Fetch-User", "?1".parse().unwrap());
-        headers.insert("Sec-Ch-Ua", "\"Chromium\";v=\"122\", \"Not(A:Brand\";v=\"24\", \"Google Chrome\";v=\"122\"".parse().unwrap());
-        headers.insert("Sec-Ch-Ua-Mobile", "?0".parse().unwrap());
-        headers.insert("Sec-Ch-Ua-Platform", "\"Windows\"".parse().unwrap());
         headers
     };
 
-    let user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
+    let user_agent = concat!("Veil/", env!("CARGO_PKG_VERSION"));
 
-    let client_normal = Client::builder().no_proxy().dns_resolver(Arc::new(PublicDnsResolver)).redirect(redirect_policy()).default_headers(default_headers.clone()).user_agent(user_agent).build().unwrap();
+    let client_normal = Client::builder().no_proxy().dns_resolver(Arc::new(PublicDnsResolver)).redirect(redirect_policy()).default_headers(default_headers.clone()).user_agent(user_agent).build()?;
     // A Tor setup failure must never silently select a direct client.
     let client_tor = reqwest::Proxy::all("socks5h://127.0.0.1:9050").ok().and_then(|proxy| Client::builder().redirect(redirect_policy()).proxy(proxy).default_headers(default_headers.clone()).user_agent(user_agent).build().ok());
 
@@ -320,11 +343,10 @@ pub async fn start_proxy(
         .fallback(axum::routing::any(handle_fallback))
         .layer(Extension(ctx));
         
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8181")
-        .await
-        .unwrap();
+    let listener = tokio::net::TcpListener::from_std(listener)?;
     println!("Proxy listening on 127.0.0.1:8181");
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(listener, app).await?;
+    Ok(())
 }
 
 async fn handle_options() -> impl axum::response::IntoResponse {
@@ -437,6 +459,16 @@ fn validate_proxy_request(headers: &HeaderMap, target_url: &str) -> Result<Url, 
     validate_target(target_url)
 }
 
+fn forward_header(name: &str, strip_referer: bool, block_cookies: bool) -> bool {
+    match name {
+        "referer" => !strip_referer,
+        "cookie" => !block_cookies,
+        "host" | "connection" | "content-length" | "accept-encoding" | "origin" |
+        "proxy-authorization" | "proxy-connection" | "transfer-encoding" | "upgrade" => false,
+        _ => !name.starts_with("sec-fetch-"),
+    }
+}
+
 async fn handle_proxy(
     method: Method,
     headers: HeaderMap,
@@ -474,28 +506,21 @@ async fn handle_proxy(
         client.get(&target_url)
     };
     
-    // Forward original request headers
-    for (key, val) in headers.iter() {
-        let k = key.as_str().to_lowercase();
-        if k != "host" && k != "connection" && k != "content-length" && k != "accept-encoding" && !k.starts_with("sec-fetch-") {
-            request = request.header(key, val);
+    // Keep local webview metadata out of requests to a remote site. Search
+    // and icon requests need only the client defaults, never shell headers.
+    if !is_raw {
+        for (key, val) in headers.iter() {
+            if forward_header(key.as_str(), !is_normal && settings.strip_referer, !is_normal && settings.block_cookies) {
+                request = request.header(key, val);
+            }
         }
     }
-    
-    // Spoof sec-fetch headers so sites don't block the proxy iframe
-    request = request.header("Sec-Fetch-Dest", "document");
-    request = request.header("Sec-Fetch-Mode", "navigate");
-    request = request.header("Sec-Fetch-Site", "cross-site");
-    
-    // Strip referer in privacy mode
-    if !is_normal && settings.strip_referer {
-        request = request.header("Referer", "");
-    }
-    
-    // Block cookies manually only if strict blocking is enabled in normal mode.
-    // Incognito mode handles cookies via its isolated incognito_jar.
     if !is_normal && settings.block_cookies {
+        // Suppress cookies from the per-window jar as well as webview headers.
         request = request.header("Cookie", "");
+    }
+    if is_raw {
+        request = request.timeout(std::time::Duration::from_secs(25));
     }
 
     match request.send().await {
@@ -521,7 +546,7 @@ async fn handle_proxy(
                 .map(|v| v.to_lowercase().contains("application/octet-stream") || v.to_lowercase().contains("application/zip") || v.to_lowercase().contains("application/x-msdownload"))
                 .unwrap_or(false);
 
-            if is_attachment || (is_octet_stream && !is_raw) {
+            if !is_raw && (is_attachment || is_octet_stream) {
                 handle_download(res, ctx.app_handle.clone(), target_url, ctx.downloads.clone());
                 return Response::builder()
                     .status(StatusCode::NO_CONTENT)
@@ -545,7 +570,7 @@ async fn handle_proxy(
                     continue;
                 }
                 // Block Set-Cookie only if strict blocking is enabled in normal mode
-                if (!is_normal && settings.block_cookies) && key_str == "set-cookie" {
+                if (is_raw || (!is_normal && settings.block_cookies)) && key_str == "set-cookie" {
                     continue;
                 }
                 builder = builder.header(key.as_str(), val.as_bytes());
@@ -625,8 +650,31 @@ async fn handle_proxy(
                     }});
                     const t = document.querySelector('title');
                     if(t) obs.observe(t, {{ childList: true }});
+                  let muteMedia = false;
+                  const previouslyAudible = new WeakSet();
+                  function updateMedia(media) {{
+                    if (!(media instanceof HTMLMediaElement)) return;
+                    if (muteMedia && !media.muted) {{
+                      previouslyAudible.add(media);
+                      media.muted = true;
+                    }} else if (!muteMedia && previouslyAudible.has(media)) {{
+                      previouslyAudible.delete(media);
+                      media.muted = false;
+                    }}
+                  }}
+                  document.addEventListener('play', event => updateMedia(event.target), true);
+                  document.addEventListener('volumechange', event => updateMedia(event.target), true);
                   window.addEventListener('message', function(e) {{
                     if (e.source !== window.parent) return;
+                    if (e.data?.type === 'veil-mute') {{
+                      muteMedia = e.data.muted === true;
+                      document.querySelectorAll('video,audio').forEach(updateMedia);
+                    }}
+                    if (e.data?.type === 'veil-read-article') {{
+                      const article = document.querySelector('article,main') || document.body;
+                      const text = article?.innerText?.slice(0,5000) || '';
+                      window.parent.postMessage({{type:'veil-article', text, request:e.data.request}}, '*');
+                    }}
                     if (e.data && e.data.type === 'veil-find') {{
                       const query = typeof e.data.query === 'string' ? e.data.query.slice(0, 500) : '';
                       let found = false;
@@ -635,25 +683,6 @@ async fn handle_proxy(
                         else window.getSelection()?.removeAllRanges();
                       }} catch(err) {{}}
                       window.parent.postMessage({{ type: 'veil-find-result', found }}, '*');
-                    }}
-                    if (e.data && e.data.type === 'capture-screenshot') {{
-                        if (!window.html2canvas) {{
-                            let s = document.createElement('script');
-                            s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-                            s.onload = () => takeScreenshot();
-                            document.head.appendChild(s);
-                        }} else {{
-                            takeScreenshot();
-                        }}
-                        function takeScreenshot() {{
-                            window.html2canvas(document.documentElement, {{ useCORS: true, allowTaint: true, backgroundColor: '#ffffff' }}).then(canvas => {{
-                                canvas.toBlob(blob => {{
-                                    const reader = new FileReader();
-                                    reader.onloadend = () => window.parent.postMessage({{ type: 'screenshot-result', dataUrl: reader.result }}, '*');
-                                    reader.readAsDataURL(blob);
-                                }});
-                            }});
-                        }}
                     }}
                   }});
                   }});
@@ -1005,6 +1034,16 @@ mod download_name_tests {
     use super::safe_download_name;
 
     #[test]
+    fn privacy_filters_drop_original_values_before_forwarding() {
+        assert!(!super::forward_header("referer", true, false));
+        assert!(!super::forward_header("cookie", false, true));
+        assert!(!super::forward_header("origin", false, false));
+        assert!(!super::forward_header("proxy-authorization", false, false));
+        assert!(super::forward_header("content-type", true, true));
+        assert!(super::forward_header("cookie", false, false));
+    }
+
+    #[test]
     fn proxy_rejects_untrusted_origins_even_with_fetch_headers() {
         use axum::http::HeaderMap;
         let mut headers = HeaderMap::new();
@@ -1040,5 +1079,21 @@ mod download_name_tests {
         assert_eq!(safe_download_name("CON.txt"), "downloaded_file");
         assert_eq!(safe_download_name("..."), "downloaded_file");
         assert_eq!(safe_download_name("a:b?.txt"), "ab.txt");
+    }
+}
+
+#[cfg(test)]
+mod completed_download_tests {
+    use super::*;
+
+    #[test]
+    fn files_are_looked_up_by_download_id_and_can_be_forgotten() {
+        let downloads = CompletedDownloads::default();
+        let path = PathBuf::from("report.pdf");
+        assert!(downloads.path("report.pdf").is_err());
+        downloads.record("done", &path);
+        assert_eq!(downloads.path("done").unwrap(), path);
+        downloads.forget(&["done".to_owned()]).unwrap();
+        assert!(downloads.path("done").is_err());
     }
 }

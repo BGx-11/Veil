@@ -16,7 +16,7 @@ interface BookmarkItem {
 }
 
 export default function Bookmarks({ onNavigate }: BookmarksProps) {
-  const bookmarks = (useBrowserStore(state => state.settings.bookmarks) || []) as BookmarkItem[];
+  const bookmarks = useBrowserStore(state => state.settings.bookmarks) as BookmarkItem[];
   const updateSettings = useBrowserStore(state => state.updateSettings);
   const addToast = useBrowserStore(state => state.addToast);
   const slmConsent = useBrowserStore(state => state.settings.slmConsent);
@@ -51,7 +51,7 @@ export default function Bookmarks({ onNavigate }: BookmarksProps) {
     }
     
     setIsCategorizing(true);
-    let updatedBookmarks = [...bookmarks];
+    const updatedBookmarks = [...bookmarks];
     
     try {
       const categories = ['Work', 'Social', 'Tech', 'Entertainment', 'News', 'Shopping', 'Other'];
@@ -84,8 +84,8 @@ Only output the category name.`;
       
       updateSettings({ bookmarks: updatedBookmarks });
       addToast('Bookmarks categorized successfully!', 'success');
-    } catch (err: any) {
-      addToast(`Categorization error: ${err.message}`, 'warning');
+    } catch (err) {
+      addToast(`Categorization error: ${err instanceof Error ? err.message : String(err)}`, 'warning');
     } finally {
       setIsCategorizing(false);
     }
@@ -185,10 +185,10 @@ Only output the category name.`;
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      window.open(bookmark.url, '_blank');
+                      useBrowserStore.getState().addTab(bookmark.url);
                     }}
                     className="p-2 rounded-lg hover:bg-black/5 transition-colors"
-                    title="Open in new window"
+                    title="Open in new tab"
                   >
                     <ExternalLink size={16} style={{ color: 'var(--text-secondary)' }} />
                   </button>

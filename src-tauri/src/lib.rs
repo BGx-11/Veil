@@ -9,7 +9,7 @@ use serde::Deserialize;
 use tauri::{Emitter, Manager};
 
 /// Privacy settings synced from the frontend
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrivacySettings {
     pub ad_blocker: bool,
@@ -48,10 +48,21 @@ pub struct ProxyState {
 }
 
 #[tauri::command]
-fn sync_privacy_settings(state: tauri::State<ProxyState>, settings: PrivacySettings) -> Result<String, String> {
-    let mut ps = state.privacy_settings.lock().unwrap();
-    *ps = settings;
-    Ok("Settings synced".into())
+fn sync_privacy_settings(
+    window: tauri::Window,
+    state: tauri::State<ProxyState>,
+    settings: PrivacySettings,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Change shared filters in the main window.".into());
+    }
+    *state.privacy_settings.lock().map_err(|_| "Filters unavailable")? = settings.clone();
+    window.app_handle().emit("privacy-settings-changed", settings).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_privacy_settings(state: tauri::State<ProxyState>) -> Result<PrivacySettings, String> {
+    state.privacy_settings.lock().map(|settings| settings.clone()).map_err(|_| "Filters unavailable".into())
 }
 
 #[tauri::command]
@@ -236,8 +247,26 @@ async fn open_native_window(app_handle: tauri::AppHandle, state: tauri::State<'_
 }
 
 #[tauri::command]
-fn open_file(path: String) -> Result<(), String> {
-    open::that(path).map_err(|e| e.to_string())
+fn show_download(id: String, app: tauri::AppHandle) -> Result<(), String> {
+    let file = app.state::<proxy::CompletedDownloads>().path(&id)?;
+    if !file.is_file() {
+        return Err("This download was moved or removed.".into());
+    }
+    #[cfg(windows)]
+    std::process::Command::new("explorer.exe")
+        .arg("/select,")
+        .arg(file)
+        .spawn()
+        .map_err(|_| "Could not show the download in Explorer.")?;
+    #[cfg(not(windows))]
+    open::that(file.parent().ok_or("Invalid download directory.")?)
+        .map_err(|_| "Could not show the download.")?;
+    Ok(())
+}
+
+#[tauri::command]
+fn forget_downloads(app: tauri::AppHandle, ids: Vec<String>) -> Result<(), String> {
+    app.state::<proxy::CompletedDownloads>().forget(&ids)
 }
 
 #[tauri::command]
@@ -278,6 +307,7 @@ pub fn run() {
     let private_clients: PrivateClients = Arc::new(Mutex::new(std::collections::HashMap::new()));
     
     tauri::Builder::default()
+        .manage(proxy::CompletedDownloads::default())
         .manage(ProxyState {
             tor_enabled: tor_state.clone(),
             tor_process: Mutex::new(None),
@@ -300,21 +330,27 @@ pub fn run() {
             
             // Initialize SQLite DB
             if let Ok(conn) = db::init_db(&app_handle) {
-                app.manage(Mutex::new(conn));
+                app.manage(conn);
             } else {
                 eprintln!("Failed to initialize history database.");
             }
             
-            std::thread::spawn(move || {
-                let rt = tokio::runtime::Runtime::new().unwrap();
-                rt.block_on(async {
-                    start_proxy(tor_state, privacy_settings, blocked_count, app_handle, downloads, private_clients).await;
-                });
+            // Reserve the app's proxy port before opening the browser UI. A failed bind
+            // must not leave the webview pointing at a different local process.
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 8181))?;
+            listener.set_nonblocking(true)?;
+            tauri::async_runtime::spawn(async move {
+                let server = start_proxy(listener, tor_state, privacy_settings, blocked_count, app_handle.clone(), downloads, private_clients).await;
+                if let Err(error) = server {
+                    eprintln!("Veil could not keep its local service running: {error}");
+                    let _ = app_handle.emit("service-unavailable", ());
+                }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             sync_privacy_settings,
+            get_privacy_settings,
             get_blocked_count,
             get_tor_enabled,
             register_private_session,
@@ -322,7 +358,8 @@ pub fn run() {
             maximize_window,
             minimize_window,
             close_window,
-            open_file,
+            show_download,
+            forget_downloads,
             open_incognito_window,
             open_native_window,
             pause_download,
@@ -330,6 +367,7 @@ pub fn run() {
             cancel_download,
             sync_data,
             db::add_history,
+            db::set_history_title,
             db::get_history,
             db::clear_history
         ])

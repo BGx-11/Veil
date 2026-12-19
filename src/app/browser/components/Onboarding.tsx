@@ -1,36 +1,66 @@
-import React from 'react';
-import { Check, Columns2, LayoutPanelTop, Moon, Shield, Sun } from 'lucide-react';
+import { ArrowRight, Check, Columns2, LayoutPanelTop, Moon, Search, Shield, Sun } from 'lucide-react';
 import { useBrowserStore } from '@/lib/store';
+import { Lake } from '@/app/tour/Scenery';
+
+const preferences = [
+  {
+    label: 'Appearance', key: 'darkMode',
+    options: [{ name: 'Light', icon: Sun, value: false }, { name: 'Dark', icon: Moon, value: true }],
+  },
+  {
+    label: 'Tab position', key: 'useVerticalTabs',
+    options: [{ name: 'Sidebar', icon: Columns2, value: true }, { name: 'Top', icon: LayoutPanelTop, value: false }],
+  },
+] as const;
 
 export default function Onboarding() {
-  const { settings, updateSettings } = useBrowserStore();
-  const option = (selected: boolean) => `setup-option ${selected ? 'setup-option-selected' : ''}`;
-
+  const settings = useBrowserStore(state => state.settings);
+  const updateSettings = useBrowserStore(state => state.updateSettings);
   return (
-    <div className="setup-screen" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+    <section className="setup-screen" aria-labelledby="setup-title">
       <div className="setup-wrap">
-        <header className="setup-brand"><span className="veil-mark" aria-hidden="true">v</span><span>veil</span></header>
-        <main className="setup-main">
-          <div className="setup-intro"><h1 id="setup-title">Set up Veil</h1><p>Choose how your browser looks. You can change this later.</p></div>
-          <div className="setup-grid">
-            <div className="setup-fields">
-              <fieldset><legend>Appearance</legend><div className="setup-options">
-                <button type="button" aria-pressed={settings.darkMode} onClick={() => updateSettings({ darkMode: true })} className={option(settings.darkMode)}><Moon size={16}/><span>Dark</span>{settings.darkMode && <Check size={16}/>}</button>
-                <button type="button" aria-pressed={!settings.darkMode} onClick={() => updateSettings({ darkMode: false })} className={option(!settings.darkMode)}><Sun size={16}/><span>Light</span>{!settings.darkMode && <Check size={16}/>}</button>
-              </div></fieldset>
-              <fieldset><legend>Tab position</legend><div className="setup-options">
-                <button type="button" aria-pressed={!!settings.useVerticalTabs} onClick={() => updateSettings({ useVerticalTabs: true })} className={option(!!settings.useVerticalTabs)}><Columns2 size={16}/><span>Sidebar</span>{settings.useVerticalTabs && <Check size={16}/>}</button>
-                <button type="button" aria-pressed={!settings.useVerticalTabs} onClick={() => updateSettings({ useVerticalTabs: false })} className={option(!settings.useVerticalTabs)}><LayoutPanelTop size={16}/><span>Top</span>{!settings.useVerticalTabs && <Check size={16}/>}</button>
-              </div></fieldset>
-            </div>
-            <div className={`setup-preview ${settings.darkMode ? 'preview-dark' : 'preview-light'} ${settings.useVerticalTabs ? 'preview-vertical' : 'preview-horizontal'}`} aria-label={`Preview: ${settings.darkMode ? 'dark' : 'light'} appearance, ${settings.useVerticalTabs ? 'sidebar' : 'top'} tabs`}>
-              <div className="preview-bar"><i/><i/><i/></div><div className="preview-content"><div className="preview-sidebar"><b/><b/><b/></div><div className="preview-page"><div className="preview-tabs"><b/><b/></div><div className="preview-address"/><div className="preview-line"/><div className="preview-line short"/></div></div>
+        <div className="setup-main">
+          <header className="setup-brand"><span className="veil-mark" aria-hidden="true" />Veil</header>
+          <h1 id="setup-title">Set up Veil</h1>
+          <p>You can change these choices later in Settings.</p>
+          {preferences.map(({ label, key, options }) => (
+            <fieldset key={key}>
+              <legend>{label}</legend>
+              <div className="setup-options">
+                {options.map(({ name, value, icon: Icon }) => {
+                  const selected = Boolean(settings[key]) === value;
+                  return (
+                    <button key={name} type="button" aria-pressed={selected} onClick={() => updateSettings({ [key]: value })}>
+                      <Icon size={18} /><span>{name}</span>{selected && <Check size={15} />}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          ))}
+          <div className="setup-notice">
+            <Shield size={17} />
+            <p>Tracker filters and Tor routing are available in Settings. Some connections can go directly to websites.</p>
+          </div>
+          <button className="setup-finish" onClick={() => updateSettings({ hasCompletedSetup: true })}>
+            Start browsing <ArrowRight size={17} />
+          </button>
+        </div>
+        <div className="setup-scene" aria-hidden="true">
+          <Lake />
+          <div className="setup-preview" data-vertical={!!settings.useVerticalTabs}>
+            <div className="preview-rail"><i /><i /><i /></div>
+            <div className="preview-window">
+              <div className="preview-bar"><Search size={12} /> Search or enter address</div>
+              <div className="preview-card">
+                <span className="veil-mark" />
+                <strong>Good morning.</strong>
+                <div className="preview-line" />
+              </div>
             </div>
           </div>
-          <div className="setup-notice"><Shield size={17}/><p>Tracker filters and experimental Tor routing are available in Settings. Some traffic may connect directly; anonymity is not guaranteed.</p></div>
-          <div className="setup-footer"><button type="button" onClick={() => updateSettings({ hasCompletedSetup: true })}>Start browsing <span aria-hidden="true">→</span></button></div>
-        </main>
+        </div>
       </div>
-    </div>
+    </section>
   );
 }

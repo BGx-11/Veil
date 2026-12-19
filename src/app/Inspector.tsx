@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { privateProxyQuery } from '@/lib/privateSession';
 import { useBrowserStore, isInternal, unwrapProxyUrl } from '@/lib/store';
-import { Code, Shield, Image as ImageIcon, Link as LinkIcon, FileJson, Loader2, AlertTriangle, CheckCircle, Search, Server, Cpu, Globe, MapPin } from 'lucide-react';
+import { Code, Shield, Image as ImageIcon, Link as LinkIcon, FileJson, Loader2, AlertTriangle, CheckCircle, Search } from 'lucide-react';
 import { parseNavigationInput } from '@/lib/urlParser';
 
 interface InspectStats {
@@ -34,7 +34,7 @@ export default function Inspector() {
   const [url, setUrl] = useState(candidateUrl);
   const [inputUrl, setInputUrl] = useState(candidateUrl);
   const [stats, setStats] = useState<InspectStats | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(candidateUrl));
   const [error, setError] = useState('');
   const [source, setSource] = useState('');
   const [showSource, setShowSource] = useState(false);
@@ -42,10 +42,6 @@ export default function Inspector() {
   useEffect(() => {
     if (!url) return;
     let alive = true;
-    setLoading(true);
-    setError('');
-    setStats(null);
-    setSource('');
 
     (async () => {
       try {
@@ -88,7 +84,7 @@ export default function Inspector() {
             if (m.name === 'og:image' && content.startsWith('/')) {
               try {
                 content = new URL(content, u).toString();
-              } catch (e) {}
+              } catch {}
             }
             openGraph[m.name.replace('og:', '')] = content;
           }
@@ -100,9 +96,9 @@ export default function Inspector() {
         const wordCount = words.length;
         const readingTime = Math.ceil(wordCount / 200); // 200 WPM
 
-        let ip = 'Unknown';
-        let isp = 'Unknown';
-        let location = 'Unknown';
+        const ip = 'Unknown';
+        const isp = 'Unknown';
+        const location = 'Unknown';
 
         // Do not send the inspected domain to third-party DNS or geolocation services.
 
@@ -126,8 +122,8 @@ export default function Inspector() {
         };
 
         if (alive) setStats(newStats);
-      } catch (err: any) {
-        if (alive) setError(err.message || 'Failed to inspect URL. Make sure it is valid and accessible.');
+      } catch (err) {
+        if (alive) setError(err instanceof Error ? err.message : 'Failed to inspect URL. Make sure it is valid and accessible.');
       } finally {
         if (alive) setLoading(false);
       }
@@ -138,7 +134,13 @@ export default function Inspector() {
 
   const handleInspect = (e: React.FormEvent) => {
     e.preventDefault();
-    if (inputUrl) setUrl(inputUrl);
+    if (inputUrl && inputUrl !== url) {
+      setLoading(true);
+      setError('');
+      setStats(null);
+      setSource('');
+      setUrl(inputUrl);
+    }
   };
 
   return (

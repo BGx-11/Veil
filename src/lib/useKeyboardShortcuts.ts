@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { useBrowserStore, HISTORY, NEWTAB } from './store';
-import { safeInvoke } from './ipcLogger';
+import { useBrowserStore, HISTORY } from './store';
+import { isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 
 export function useKeyboardShortcuts(
   urlInputRef: React.RefObject<HTMLInputElement | null>,
@@ -11,7 +12,8 @@ export function useKeyboardShortcuts(
   wvRefs?: React.MutableRefObject<Record<string, HTMLIFrameElement>>
 ) {
   const {
-    tabs,
+    tabs: allTabs,
+    activeWorkspaceId,
     activeId,
     addTab,
     closeTab,
@@ -33,7 +35,17 @@ export function useKeyboardShortcuts(
   } = useBrowserStore();
 
   useEffect(() => {
+    const changeFullscreen = async (value: boolean) => {
+      try {
+        await getCurrentWindow().setFullscreen(value);
+        setFullscreen(value);
+      } catch {
+        addToast('Could not change fullscreen mode', 'warning');
+      }
+    };
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open], .setup-screen, [role=dialog]')) return;
+      const tabs = allTabs.filter(tab => (tab.workspaceId ?? 'default') === activeWorkspaceId);
       const active = tabs.find(t => t.id === activeId);
       
       // Ctrl+T or Cmd+T — New tab
@@ -45,7 +57,7 @@ export function useKeyboardShortcuts(
       // Ctrl+W or Cmd+W — Close tab
       if ((e.ctrlKey || e.metaKey) && e.key === 'w') {
         e.preventDefault();
-        if (activeId && tabs.length > 1) {
+        if (activeId) {
           const tab = tabs.find(t => t.id === activeId);
           if (tab?.pinned) return;
           closeTab(activeId);
@@ -69,10 +81,7 @@ export function useKeyboardShortcuts(
         setFindBarOpen(false);
         setTabSearchOpen(false);
         if (splitTabId) setSplitTabId(null);
-        if (fullscreen) {
-          setFullscreen(false);
-          safeInvoke('plugin:window|set_fullscreen', { value: false });
-        }
+        if (fullscreen && isTauri()) void changeFullscreen(false);
       }
       
       // Ctrl+H — History
@@ -216,18 +225,16 @@ export function useKeyboardShortcuts(
       }
       
       // F11 — Toggle fullscreen
-      if (e.key === 'F11') {
+      if (e.key === 'F11' && isTauri()) {
         e.preventDefault();
-        const newFs = !fullscreen;
-        setFullscreen(newFs);
-        safeInvoke('plugin:window|set_fullscreen', { value: newFs });
+        void changeFullscreen(!fullscreen);
       }
     };
     
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
-    activeId, tabs, addTab, closeTab, reopenClosedTab, 
+    activeId, allTabs, activeWorkspaceId, addTab, closeTab, reopenClosedTab,
     setFindBarOpen, splitTabId, setSplitTabId, nav, 
     goBack, goFwd, reload, urlInputRef, settings, 
     updateSettings, addToast, sidebarOpen, setSidebarOpen,

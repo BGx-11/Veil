@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Globe, X, Pin, Video, Mic, Volume2, VolumeX, Copy, Columns2, FolderPlus, Palette } from 'lucide-react';
+import { Plus, X, Pin, Video, Mic, Volume2, VolumeX, Copy, Columns2, Palette } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
-import { useBrowserStore, type Tab, type TabGroup } from '@/lib/store';
+import { useBrowserStore } from '@/lib/store';
 import SiteIcon from './SiteIcon';
 
 const GROUP_COLORS = [
@@ -34,30 +34,23 @@ function ContextMenuItem({ onClick, danger, children }: { onClick: () => void; d
 
 export default function TabBar() {
   const {
-    tabs, activeId, setActiveId, addTab, closeTab, updateTab, setTabs, splitTabId,
-    tabGroups, addTabGroup, moveTabToGroup, removeTabGroup, toggleGroupCollapse, addToast
+    tabs, activeWorkspaceId, activeId, setActiveId, addTab, closeTab, updateTab, setTabs, splitTabId,
+    tabGroups, addTabGroup, moveTabToGroup, addToast
   } = useBrowserStore();
 
   const [contextMenuTabId, setContextMenuTabId] = useState<string | null>(null);
   const [contextMenuPos, setContextMenuPos] = useState({ x: 0, y: 0 });
-  const [hoveredTabId, setHoveredTabId] = useState<string | null>(null);
-  const [os, setOs] = useState<string>('windows');
   const [showGroupMenu, setShowGroupMenu] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
   const [newGroupColor, setNewGroupColor] = useState('blue');
 
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    if (userAgent.includes('mac')) setOs('macos');
-    else setOs('windows');
-  }, []);
+  const isMac = navigator.userAgent.toLowerCase().includes('mac');
 
-  const isMac = os === 'macos' || os === 'darwin';
-
-  const pinnedTabs = tabs.filter(t => t.pinned && t.id !== splitTabId);
-  const regularTabs = tabs.filter(t => !t.pinned && t.id !== splitTabId);
+  const localTabs = tabs.filter(tab => (tab.workspaceId ?? 'default') === activeWorkspaceId);
+  const pinnedTabs = localTabs.filter(t => t.pinned && t.id !== splitTabId);
+  const regularTabs = localTabs.filter(t => !t.pinned && t.id !== splitTabId);
   const sortedTabs = [...pinnedTabs, ...regularTabs];
 
   const onDragEnd = (result: DropResult) => {
@@ -71,9 +64,9 @@ export default function TabBar() {
     // Re-insert the split tab (if any) that was filtered out of sortedTabs
     const splitTab = splitTabId ? tabs.find(t => t.id === splitTabId) : null;
     if (splitTab && !newSorted.find(t => t.id === splitTab.id)) {
-      setTabs([...newSorted, splitTab]);
+      setTabs([...tabs.filter(t => !localTabs.includes(t)), ...newSorted, splitTab]);
     } else {
-      setTabs(newSorted);
+      setTabs([...tabs.filter(t => !localTabs.includes(t)), ...newSorted]);
     }
   };
 
@@ -106,12 +99,13 @@ export default function TabBar() {
     const tab = tabs.find(t => t.id === tabId);
     if (!tab) return;
     updateTab(tabId, { muted: !tab.muted });
-    addToast(tab.muted ? 'Site unmuted' : 'Site muted', 'info');
+    addToast(tab.muted ? 'Tab media unmuted' : 'Tab media muted', 'info');
     closeContextMenu();
   };
 
   const closeOtherTabs = (tabId: string) => {
-    const toKeep = tabs.filter(t => t.id === tabId || t.pinned);
+    const toKeep = tabs.filter(t => t.id === tabId || t.pinned || !localTabs.includes(t));
+    if (splitTabId && !toKeep.some(tab => tab.id === splitTabId)) useBrowserStore.getState().setSplitTabId(null);
     setTabs(toKeep);
     if (!toKeep.find(t => t.id === activeId)) setActiveId(tabId);
     closeContextMenu();
@@ -162,13 +156,11 @@ export default function TabBar() {
                   {...provided.droppableProps}
                   ref={(el) => {
                     provided.innerRef(el);
-                    // @ts-ignore
-                    scrollContainerRef.current = el?.parentElement;
+                    scrollContainerRef.current = el?.parentElement ?? null;
                   }}
                 >
                   {sortedTabs.map((tab, index) => {
                     const isActive = activeId === tab.id;
-                    const isHovered = hoveredTabId === tab.id;
 
                     return (
                       <Draggable key={tab.id} draggableId={tab.id} index={index}>
@@ -187,8 +179,6 @@ export default function TabBar() {
                             onClick={() => setActiveId(tab.id)}
                             onContextMenu={(e) => handleContextMenu(e, tab.id)}
                             onDoubleClick={() => togglePin(tab.id)}
-                            onMouseEnter={() => setHoveredTabId(tab.id)}
-                            onMouseLeave={() => setHoveredTabId(null)}
                             title={tab.title || 'New Tab'}
                           >
                             {/* Group color indicator */}
@@ -305,8 +295,8 @@ export default function TabBar() {
               </ContextMenuItem>
               <ContextMenuItem onClick={() => toggleMute(contextMenuTabId)}>
                 {tabs.find(t => t.id === contextMenuTabId)?.muted
-                  ? <><Volume2 size={14} /> Unmute Site</>
-                  : <><VolumeX size={14} /> Mute Site</>}
+                  ? <><Volume2 size={14} /> Unmute tab media</>
+                  : <><VolumeX size={14} /> Mute tab media</>}
               </ContextMenuItem>
               <div className="h-px my-1 mx-2 bg-[var(--border-color)]" />
 

@@ -14,13 +14,68 @@ import Notes from '@/app/Notes';
 import Inspector from '@/app/Inspector';
 import Bookmarks from '@/app/Bookmarks';
 import Passwords from '@/app/Passwords';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { privateProxyQuery } from '@/lib/privateSession';
 
-export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
-  const { tabs, activeId, splitTabId, settings, updateSettings, updateTab, setTabs, findBarOpen, setFindBarOpen, activeWebPanelUrl, isIncognito } = useBrowserStore();
-  const [mounted, setMounted] = useState(false);
+export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: {
+  nav: (tabId: string, url: string) => void;
+  wvRefs: React.RefObject<Record<string, HTMLIFrameElement>>;
+  onToggleSetting: React.ComponentProps<typeof Settings>['onToggle'];
+}) {
+  const { tabs, activeId, splitTabId, settings, updateTab, findBarOpen, setFindBarOpen, activeWebPanelUrl, isIncognito } = useBrowserStore();
   const [discardedTabs, setDiscardedTabs] = useState<Set<string>>(new Set());
   const inactivityTimers = useRef<Record<string, NodeJS.Timeout>>({});
+
+  useEffect(() => {
+    const timers = inactivityTimers.current;
+    return () => {
+      for (const id of Object.keys(timers)) { clearTimeout(timers[id]); delete timers[id]; }
+    };
+  }, []);
+
+  // Track the visit and the first real title separately. Loading a page may
+  // finish before SQLite returns its row ID, and multiple tabs can share a URL.
+  const visits = useRef(new Map<string, { url: string; row: Promise<number | null>; titled: boolean }>());
+  const workspaces = useBrowserStore(state => state.workspaces);
+  useEffect(() => {
+    if (!isTauri() || isIncognito) return;
+    const records = visits.current;
+    const live = new Set(tabs.map(tab => tab.id));
+    for (const id of records.keys()) if (!live.has(id)) records.delete(id);
+    for (const tab of tabs) {
+      const { url, id } = tab;
+      if (isInternal(url) || workspaces.some(ws => ws.id === tab.workspaceId && ws.ephemeral)) {
+        records.delete(id);
+        continue;
+      }
+      let visit = records.get(id);
+      if (!visit || visit.url !== url) {
+        const row = invoke<number>('add_history', { url, title: url, favicon: null }).catch(() => {
+          useBrowserStore.getState().addToast('Could not save this visit', 'warning');
+          return null;
+        });
+        visit = { url, row, titled: false };
+        records.set(id, visit);
+      }
+      const title = tab.title.trim();
+      if (!visit.titled && title && title !== url) {
+        visit.titled = true;
+        visit.row.then(row => {
+          if (row !== null) return invoke('set_history_title', { id: row, url, title });
+        }).catch(() => useBrowserStore.getState().addToast('Could not save the page title', 'warning'));
+      }
+    }
+  }, [isIncognito, tabs, workspaces]);
+
+  useEffect(() => {
+    for (const tab of tabs) {
+      const frame = wvRefs.current[tab.id];
+      if (frame && frame.dataset.muted !== String(!!tab.muted)) {
+        frame.setAttribute('data-muted', String(!!tab.muted));
+        frame.contentWindow?.postMessage({ type: 'veil-mute', muted: !!tab.muted }, '*');
+      }
+    }
+  }, [tabs, wvRefs]);
 
   const navRef = useRef(nav);
   const tabsRef = useRef(tabs);
@@ -28,7 +83,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
   useEffect(() => { navRef.current = nav; }, [nav]);
   useEffect(() => { tabsRef.current = tabs; }, [tabs]);
 
-  useEffect(() => { setMounted(true); }, []);
+
 
   useEffect(() => {
     const handleMessage = (e: MessageEvent) => {
@@ -54,7 +109,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [updateTab]);
+  }, [updateTab, wvRefs]);
 
   useEffect(() => {
     if (activeId && inactivityTimers.current[activeId]) {
@@ -73,12 +128,11 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
         inactivityTimers.current[tab.id] = setTimeout(() => { setDiscardedTabs(prev => new Set(prev).add(tab.id)); }, 10 * 60 * 1000);
       }
     });
-    return () => {
-      const currentTabIds = new Set(tabs.map(t => t.id));
-      Object.keys(inactivityTimers.current).forEach(id => {
-        if (!currentTabIds.has(id)) { clearTimeout(inactivityTimers.current[id]); delete inactivityTimers.current[id]; }
-      });
-    };
+    const timers = inactivityTimers.current;
+    const currentTabIds = new Set(tabs.map(t => t.id));
+    for (const id of Object.keys(timers)) {
+      if (!currentTabIds.has(id)) { clearTimeout(timers[id]); delete timers[id]; }
+    }
   }, [tabs, activeId, splitTabId, discardedTabs]);
 
   const renderTabContent = (tabId: string) => {
@@ -101,8 +155,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
               className="px-8 py-3 rounded-full font-medium glass-btn-accent transition-all shadow-md"
               onClick={() => {
                 setDiscardedTabs(prev => { const next = new Set(prev); next.delete(tab.id); return next; });
-                const wv = wvRefs.current[tab.id];
-                if (wv) wv.src = wv.src;
+
               }}
             >
               <Zap size={18} className="inline mr-2 -mt-0.5" />
@@ -113,7 +166,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
       );
     }
 
-    if (tab.url === NEWTAB) return <NewTab onNavigate={(u: string) => nav(tab.id, u)} />;
+    if (tab.url === NEWTAB) return <NewTab onToggleSetting={onToggleSetting} onNavigate={(u: string) => nav(tab.id, u)} />;
     if (tab.url === 'veil://downloads') return <Downloads />;
     if (tab.url === 'veil://notes') return <Notes />;
     if (tab.url === 'veil://passwords') return <Passwords />;
@@ -121,10 +174,9 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
     if (tab.url === 'veil://bookmarks') return <Bookmarks onNavigate={(u: string) => nav(tab.id, u)} />;
     if (tab.url === HISTORY) return <History onNavigate={(u: string) => nav(tab.id, u)} />;
     if (tab.url === 'veil://settings') return <div className="w-full h-full overflow-y-auto bg-[var(--bg-base)]"><Settings settings={settings} onToggle={onToggleSetting} /></div>;
-    if (tab.url.startsWith('search://')) return <SearchResults query={tab.url.replace('search://', '')} onNavigate={(u: string) => nav(tab.id, u)} />;
+    if (tab.url.startsWith('search://')) return <SearchResults key={tab.url} query={tab.url.replace('search://', '')} onNavigate={(u: string) => nav(tab.id, u)} />;
 
-    if (mounted) {
-      return (
+    return (
         <>
           {/* Progress Bar */}
           {tab.loading && !tab.error && !tab.readerMode && (
@@ -145,7 +197,10 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
             <div className="w-full h-full rounded-2xl overflow-hidden shadow-2xl relative" style={{ border: '1px solid var(--border-color)', background: 'white' }}>
               <iframe
                 ref={(el) => { if (el) wvRefs.current[tab.id] = el; else delete wvRefs.current[tab.id]; }}
-                onLoad={() => updateTab(tab.id, { loading: false, loadProgress: 100 })}
+                onLoad={event => {
+                  event.currentTarget.contentWindow?.postMessage({ type: 'veil-mute', muted: !!tab.muted }, '*');
+                  updateTab(tab.id, { loading: false, loadProgress: 100 });
+                }}
                 onError={() => updateTab(tab.id, { error: 'Failed to load page', loading: false })}
                 src={`http://127.0.0.1:8181/proxy?url=${encodeURIComponent(tab.url)}${privateProxyQuery(isIncognito)}`}
                 style={{
@@ -161,7 +216,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
             </div>
           </div>
 
-          {tab.readerMode && <ReaderMode isOpen={true} onClose={() => updateTab(tab.id, { readerMode: false })} url={tab.url} />}
+          {tab.readerMode && <ReaderMode key={tab.url} isOpen={true} onClose={() => updateTab(tab.id, { readerMode: false })} url={tab.url} />}
 
           {/* ── Error State ── */}
           {tab.error && (
@@ -178,7 +233,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
                   className="px-8 py-3 rounded-full font-medium glass-btn-accent transition-all shadow-md"
                   onClick={() => {
                     const wv = wvRefs.current[tab.id];
-                    if (wv) wv.src = wv.src;
+                    if (wv) wv.setAttribute('src', wv.src);
                     updateTab(tab.id, { error: undefined, loading: true });
                   }}
                 >
@@ -189,15 +244,13 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
           )}
         </>
       );
-    }
-    return null;
   };
 
   const renderPanel = (tabId: string) => (
     <div className="relative w-full h-full overflow-hidden content-frame">
       {renderTabContent(tabId)}
       {findBarOpen && (activeId === tabId || splitTabId === tabId) && !isInternal(tabs.find(t => t.id === tabId)?.url || '') && (
-        <FindBar isOpen={findBarOpen} onClose={() => setFindBarOpen(false)} webviewRef={{ current: wvRefs.current[tabId] }} />
+        <FindBar isOpen={findBarOpen} onClose={() => setFindBarOpen(false)} webviewRef={wvRefs} tabId={tabId} />
       )}
     </div>
   );
@@ -249,7 +302,7 @@ export default function TabWorkspace({ nav, wvRefs, onToggleSetting }: any) {
         <div key={tab.id} style={{ display: activeId === tab.id ? 'block' : 'none', width: '100%', height: '100%' }}>
           {activeId === tab.id || !discardedTabs.has(tab.id) ? renderTabContent(tab.id) : null}
           {findBarOpen && activeId === tab.id && !isInternal(tab.url) && (
-            <FindBar isOpen={findBarOpen} onClose={() => setFindBarOpen(false)} webviewRef={{ current: wvRefs.current[tab.id] }} />
+            <FindBar isOpen={findBarOpen} onClose={() => setFindBarOpen(false)} webviewRef={wvRefs} tabId={tab.id} />
           )}
         </div>
       ))}

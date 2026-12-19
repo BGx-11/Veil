@@ -3,17 +3,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, ChevronUp, ChevronDown, CaseSensitive, Search } from 'lucide-react';
 
-interface FindBarProps { isOpen: boolean; onClose: () => void; webviewRef: any; }
+interface FindBarProps { isOpen: boolean; onClose: () => void; webviewRef: React.RefObject<Record<string, HTMLIFrameElement>>; tabId: string; }
 
-export default function FindBar({ isOpen, onClose, webviewRef }: FindBarProps) {
+export default function FindBar({ isOpen, onClose, webviewRef, tabId }: FindBarProps) {
   const [query, setQuery] = useState('');
   const [matchInfo, setMatchInfo] = useState<{ activeMatchOrdinal: number; matches: number } | null>(null);
   const [caseSensitive, setCaseSensitive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const frame = webviewRef?.current as HTMLIFrameElement | undefined;
 
   useEffect(() => {
+    const frame = webviewRef.current[tabId];
     if (isOpen && inputRef.current) { inputRef.current.focus(); inputRef.current.select(); }
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frame?.contentWindow || event.data?.type !== 'veil-find-result') return;
@@ -21,11 +21,11 @@ export default function FindBar({ isOpen, onClose, webviewRef }: FindBarProps) {
     };
     window.addEventListener('message', onMessage);
     return () => { window.removeEventListener('message', onMessage); frame?.contentWindow?.postMessage({ type: 'veil-find', query: '' }, '*'); };
-  }, [isOpen, frame]);
+  }, [isOpen, webviewRef, tabId]);
 
   const doFind = (text: string, forward = true, matchCase = caseSensitive) => {
     if (!text) setMatchInfo(null);
-    webviewRef?.current?.contentWindow?.postMessage({ type: 'veil-find', query: text, backwards: !forward, caseSensitive: matchCase }, '*');
+    webviewRef.current[tabId]?.contentWindow?.postMessage({ type: 'veil-find', query: text, backwards: !forward, caseSensitive: matchCase }, '*');
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => { const val = e.target.value; setQuery(val); doFind(val, true); };
