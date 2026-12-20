@@ -1,6 +1,8 @@
+import { pageMetadata } from '../metadata';
 import Guide from "../Guide";
 
-export const metadata = { title: "Privacy | Veil" };
+export const metadata = pageMetadata('/privacy/', 'Privacy in Veil | History, search and private windows',
+  'Learn what Veil stores on your computer, what happens in a private window and which requests can reach search providers or other services.');
 
 export default function PrivacyPage() {
   return (
